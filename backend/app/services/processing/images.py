@@ -87,9 +87,7 @@ def process_image(input_path: str | Path, thumbnail_path: str | Path) -> ImagePr
                         thumbnail.save(buffer, format="WEBP", exif=b"")
                     finally:
                         thumbnail.close()
-                    properties = replace(
-                        properties, width=image_width, height=image_height
-                    )
+                    properties = replace(properties, width=image_width, height=image_height)
                 finally:
                     if image is not source:
                         image.close()

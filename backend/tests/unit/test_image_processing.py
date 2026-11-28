@@ -162,8 +162,7 @@ def test_svg_with_entity_declaration_is_rejected(tmp_path: Path, entity_declarat
     source = tmp_path / "unsafe.svg"
     thumbnail = tmp_path / "thumbnail.svg"
     source.write_text(
-        f'<!DOCTYPE svg [{entity_declaration}]>'
-        '<svg xmlns="http://www.w3.org/2000/svg"/>',
+        f'<!DOCTYPE svg [{entity_declaration}]><svg xmlns="http://www.w3.org/2000/svg"/>',
         encoding="utf-8",
     )
 
