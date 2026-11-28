@@ -828,7 +828,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 - **Autorização dos arquivos (planejado, #70):** toda consulta a `media_objects` filtra por `owner_id = current_user.id`. Um `file_id` de outro usuário responde **404 `NOT_FOUND`**, igual a um inexistente, para não revelar que ele existe (ADR-029). As URLs pré-assinadas são geradas só depois dessa checagem.
 - **Mensagens de erro de login** genéricas, sem revelar se o usuário existe.
 
-### 5.7 Armazenamento (storage v2, planejado, #67)
+### 5.7 Armazenamento (storage v2, #67)
 
 - **Bucket:** `proto2-media-<sufixo>` (seção 8.11), selecionado por `STORAGE_BACKEND=local|s3` e `S3_BUCKET`. O cliente boto3 é criado uma vez por processo (na sprint 1, era recriado a cada requisição).
 - **Interface `StorageService`** (`services/storage/base.py`). Os métodos novos recebem `BinaryIO` ou caminho, não `UploadFile` (ADR-030):

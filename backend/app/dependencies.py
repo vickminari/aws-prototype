@@ -41,6 +41,8 @@ cookie_scheme = APIKeyCookie(
 def require_csrf(request: Request, settings: Settings = Depends(get_settings)) -> None:
     """Exige origem confiável e token CSRF válido em métodos de escrita."""
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        if settings.storage_backend == "local" and request.url.path == "/api/files/_local-upload":
+            return
         validate_csrf_request(request, settings)
 
 
