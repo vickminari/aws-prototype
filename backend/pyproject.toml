@@ -25,7 +25,7 @@ dev = [
     "pytest-cov>=6.0",
     # Starlette >= 1.x usa httpx2 no TestClient (httpx gera aviso de depreciação)
     "httpx2>=2.16",
-    "moto[s3]>=5.0",
+    "moto[server,s3]>=5.0",
     "ruff>=0.8",
 ]
 

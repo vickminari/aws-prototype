@@ -9,7 +9,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.controllers import auth_controller, health_controller, user_controller
+from app.controllers import (
+    auth_controller,
+    health_controller,
+    local_storage_controller,
+    user_controller,
+)
 from app.core.config import Settings, get_settings
 from app.core.exceptions import (
     DatabaseUnavailableError,
@@ -150,10 +155,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(Exception, unexpected_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
 
+    storage = create_storage(settings)
     app.include_router(health_controller.router, prefix=API_PREFIX)
     app.include_router(auth_controller.router, prefix=API_PREFIX)
     app.include_router(user_controller.router, prefix=API_PREFIX)
-    app.dependency_overrides[get_storage] = lambda: create_storage(settings)
+    if settings.storage_backend == "local":
+        app.include_router(local_storage_controller.router, prefix=API_PREFIX)
+    app.dependency_overrides[get_storage] = lambda: storage
     if settings.storage_backend == "local":
         media_root = Path(__file__).resolve().parents[1] / "media"
         media_root.mkdir(parents=True, exist_ok=True)
