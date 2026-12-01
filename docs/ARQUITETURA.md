@@ -643,7 +643,7 @@ def change_password(db: Session, user: User, current: str, new: str) -> None:
     db.commit()
 ```
 
-O mesmo vale para o upload (planejado, #69): o controller de `POST /api/files/uploads` só chama `upload_service.start_upload(db, storage, current_user, payload)` e devolve `UploadTicket` com 201.
+No upload (#69), o controller de `POST /api/files/uploads` delega para `upload_service.init_upload(db, storage, current_user, payload, settings)` e devolve `UploadTicket` com 201. O `complete_upload` confere dono, estado, tamanho e assinatura; imagens ficam `ready` na resposta, enquanto áudio e vídeo ficam `queued` e são publicados na fila em memória.
 
 ### 5.4 Modelo de dados
 
@@ -793,13 +793,13 @@ Toda escrita (`POST`, `PUT`, `PATCH`, `DELETE`), inclusive cadastro e login, exi
 | POST | `/api/users/me/avatar` | sim | multipart `file` | `UserProfileRead` | 200, 401, 403, 422 |
 | DELETE | `/api/users/me/avatar` | sim | — | `UserProfileRead` | 200, 401, 403 |
 | GET | `/api/users/me/storage` | sim | — | `StorageUsageRead` **(planejado, #70)** | 200, 401 |
-| POST | `/api/files/uploads` | sim | `UploadInit` (JSON) | `UploadTicket` **(planejado, #69)** | 201, 401, 403, 413, 422 |
-| POST | `/api/files/{id}/complete` | sim | — | `FileDetail` **(planejado, #69)** | 200 (imagem), 202 (áudio/vídeo), 401, 403, 404, 409, 422 |
+| POST | `/api/files/uploads` | sim | `UploadInit` (JSON) | `UploadTicket` | 201, 401, 403, 413, 422 |
+| POST | `/api/files/{id}/complete` | sim | — | `FileDetail` | 200 (imagem), 202 (áudio/vídeo), 401, 403, 404, 409, 422 |
 | GET | `/api/files` | sim | query `type`, `q`, `tag`, `sort`, `page`, `page_size` | `FilePage` **(planejado, #70)** | 200, 401, 422 |
 | GET | `/api/files/{id}` | sim | — | `FileDetail` **(planejado, #70)** | 200, 401, 404 |
 | PATCH | `/api/files/{id}` | sim | `FileUpdate` (parcial) | `FileDetail` **(planejado, #70)** | 200, 401, 403, 404, 422 |
 | DELETE | `/api/files/{id}` | sim | — | — **(planejado, #70)** | 204, 401, 403, 404 |
-| POST | `/api/files/_local-upload` | não (token assinado no formulário) | multipart: `fields` do ticket + `file` | — **(planejado, #67; só com `STORAGE_BACKEND=local`)** | 204, 403, 413 |
+| POST | `/api/files/_local-upload` | não (token assinado no formulário) | multipart: `fields` do ticket + `file` | — (só com `STORAGE_BACKEND=local`) | 204, 403, 413 |
 
 **Parâmetros de `GET /api/files`:** `type` (`image` \| `audio` \| `video`; omitido = todos), `q` (até 100 caracteres; procurado no `search_text`, sem acento e sem diferenciar maiúsculas), `tag` (nome exato), `sort` (`recent` padrão, `name`, `size`), `page` (≥ 1, padrão 1), `page_size` (1 a 50, padrão 24). Arquivos `pending_upload` não aparecem.
 
@@ -828,7 +828,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 - **Autorização dos arquivos (planejado, #70):** toda consulta a `media_objects` filtra por `owner_id = current_user.id`. Um `file_id` de outro usuário responde **404 `NOT_FOUND`**, igual a um inexistente, para não revelar que ele existe (ADR-029). As URLs pré-assinadas são geradas só depois dessa checagem.
 - **Mensagens de erro de login** genéricas, sem revelar se o usuário existe.
 
-### 5.7 Armazenamento (storage v2, #67)
+### 5.7 Armazenamento (storage v2, #67 e uploads #69)
 
 - **Bucket:** `proto2-media-<sufixo>` (seção 8.11), selecionado por `STORAGE_BACKEND=local|s3` e `S3_BUCKET`. O cliente boto3 é criado uma vez por processo (na sprint 1, era recriado a cada requisição).
 - **Interface `StorageService`** (`services/storage/base.py`). Os métodos novos recebem `BinaryIO` ou caminho, não `UploadFile` (ADR-030):
@@ -977,7 +977,7 @@ O `+faststart` põe o índice do MP4 no início do arquivo: o `<video>` começa 
 
 **Chamadas ao FFmpeg** (`processing/ffmpeg.py`): `subprocess.run` com lista de argumentos (nunca `shell=True`), timeout (ffprobe 30 s; transcodificação 900 s), stderr capturado e resumido no log, entrada lida só do diretório temporário do job.
 
-### 5.12 Cota de armazenamento (#64; uso no upload planejado, #69, ADR-022)
+### 5.12 Cota de armazenamento (#64 e #69, ADR-022)
 
 - **Limite:** `USER_QUOTA_BYTES` = 104 857 600 bytes (100 MB) por usuário. Cada arquivo também respeita `MAX_UPLOAD_BYTES` (100 MB).
 - **O que conta:** só o **original** enviado. Miniaturas, versões de vídeo e a imagem de perfil não contam.
@@ -990,7 +990,7 @@ O `+faststart` põe o índice do MP4 no início do arquivo: o `<video>` começa 
 
   Nenhuma linha afetada → `QuotaExceededError` (413), com a mensagem "Cota de 100 MB excedida: você tem X MB livres". Dois uploads simultâneos não conseguem passar juntos do limite.
 - **Ajuste no `complete`:** o tamanho real (HEAD) nunca é maior que o declarado, porque o POST pré-assinado tem `content-length-range [1, size_bytes]`; a diferença é devolvida.
-- **Devolução:** na exclusão, na falha de validação do `complete` e nos uploads abandonados (`pending_upload` há mais de `PENDING_UPLOAD_TTL_MINUTES`). A limpeza dos abandonados é feita de forma preguiçosa, na próxima iniciação ou consulta de uso do mesmo usuário: apaga o objeto, se existir, e o registro.
+- **Devolução:** na exclusão, na falha de validação do `complete` e nos uploads abandonados (`pending_upload` há mais de `PENDING_UPLOAD_TTL_MINUTES`). A limpeza dos abandonados é feita de forma preguiçosa, no início da próxima iniciação do mesmo usuário: apaga o objeto, se existir, e o registro.
 - **Exemplo do RNF-10:** com 99 MB usados, `POST /api/files/uploads` com `size_bytes` de 2 MB → 413 `QUOTA_EXCEEDED`, sem nada enviado ao S3.
 
 ---

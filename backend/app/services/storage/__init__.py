@@ -1,5 +1,5 @@
 from app.core.config import Settings
-from app.services.storage.base import StorageService
+from app.services.storage.base import ObjectInfo, StorageService, UploadForm
 from app.services.storage.keys import build_media_key, build_profile_image_key
 from app.services.storage.local import LocalStorageService
 from app.services.storage.s3 import S3StorageService
@@ -18,7 +18,9 @@ def create_storage(settings: Settings) -> StorageService:
 
 
 __all__ = [
+    "ObjectInfo",
     "StorageService",
+    "UploadForm",
     "LocalStorageService",
     "S3StorageService",
     "build_media_key",
