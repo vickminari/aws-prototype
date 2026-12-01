@@ -90,7 +90,5 @@ class StorageService(ABC):
         """Delete multiple objects."""
 
     @abstractmethod
-    def get_url(
-        self, key: str, *, download_name: str | None = None, expires_in: int = 3600
-    ) -> str:
+    def get_url(self, key: str, *, download_name: str | None = None, expires_in: int = 3600) -> str:
         """Return a temporary URL for inline viewing or downloading."""

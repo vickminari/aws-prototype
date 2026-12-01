@@ -46,9 +46,7 @@ class FakeUploadStorage:
         self.deleted.append(key)
         self.objects.pop(key, None)
 
-    def get_url(
-        self, key: str, *, download_name: str | None = None, expires_in: int = 3600
-    ) -> str:
+    def get_url(self, key: str, *, download_name: str | None = None, expires_in: int = 3600) -> str:
         return f"https://storage.example/{key}"
 
 

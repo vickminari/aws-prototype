@@ -255,9 +255,7 @@ def _file_detail(media: MediaObject, storage: StorageService) -> FileDetail:
         updated_at=media.updated_at,
         processed_at=media.processed_at,
         view_url=storage.get_url(media.storage_key),
-        download_url=storage.get_url(
-            media.storage_key, download_name=media.original_filename
-        ),
+        download_url=storage.get_url(media.storage_key, download_name=media.original_filename),
         image=media.image,
         video=media.video,
         audio=media.audio,

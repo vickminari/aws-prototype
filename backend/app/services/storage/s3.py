@@ -96,9 +96,7 @@ class S3StorageService(StorageService):
             if response.get("Errors"):
                 raise RuntimeError("S3 failed to delete one or more objects")
 
-    def get_url(
-        self, key: str, *, download_name: str | None = None, expires_in: int = 3600
-    ) -> str:
+    def get_url(self, key: str, *, download_name: str | None = None, expires_in: int = 3600) -> str:
         disposition = "inline"
         if download_name is not None:
             disposition = f"attachment; filename*=UTF-8''{quote(download_name, safe='')}"

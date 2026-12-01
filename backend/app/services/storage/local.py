@@ -47,9 +47,7 @@ class LocalStorageService(StorageService):
     """Filesystem storage and HMAC-backed upload forms for development and tests."""
 
     def __init__(self, media_root: Path | None = None, *, csrf_secret: str) -> None:
-        self.media_root = (
-            media_root or Path(__file__).resolve().parents[3] / "media"
-        ).resolve()
+        self.media_root = (media_root or Path(__file__).resolve().parents[3] / "media").resolve()
         self.media_root.mkdir(parents=True, exist_ok=True)
         self.csrf_secret = csrf_secret
 
@@ -66,9 +64,7 @@ class LocalStorageService(StorageService):
             "max_bytes": limit,
             "expires": expires,
         }
-        fields["signature"] = _upload_signature(
-            key, content_type, limit, expires, self.csrf_secret
-        )
+        fields["signature"] = _upload_signature(key, content_type, limit, expires, self.csrf_secret)
         return UploadForm(url="/api/files/_local-upload", fields=fields)
 
     def head(self, key: str) -> ObjectInfo | None:
@@ -113,9 +109,7 @@ class LocalStorageService(StorageService):
         for key in keys:
             self.delete(key)
 
-    def get_url(
-        self, key: str, *, download_name: str | None = None, expires_in: int = 3600
-    ) -> str:
+    def get_url(self, key: str, *, download_name: str | None = None, expires_in: int = 3600) -> str:
         del download_name, expires_in
         return f"/api/media/{quote(key, safe='/')}"
 
