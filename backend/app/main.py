@@ -24,6 +24,7 @@ from app.core.exceptions import (
     InvalidCredentialsError,
     InvalidCsrfTokenError,
     InvalidImageError,
+    InvalidMediaError,
     InvalidPasswordError,
     InvalidTokenError,
     NotFoundError,
@@ -56,6 +57,7 @@ DOMAIN_ERROR_STATUS: dict[type[DomainError], int] = {
     QuotaExceededError: 413,
     FileTooLargeError: 422,
     UnsupportedFileError: 422,
+    InvalidMediaError: 422,
     UploadNotPendingError: 409,
     UploadMissingError: 409,
 }

@@ -116,6 +116,13 @@ class UnsupportedFileError(DomainError):
     message = "Tipo de arquivo não suportado"
 
 
+class InvalidMediaError(DomainError):
+    """Arquivo de mídia corrompido, inválido ou perigoso para processamento."""
+
+    code = "INVALID_MEDIA"
+    message = "Arquivo de mídia inválido"
+
+
 class UploadNotPendingError(DomainError):
     """`complete` de um arquivo que não está mais aguardando o envio."""
 
