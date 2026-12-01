@@ -129,32 +129,35 @@ def process_video(
         raise VideoTooLongError()
 
     plan = _plan_variants(properties, probe.browser_compatible)
+    paths = {variant.label: _variant_path(variant, source, output) for variant in plan}
     thumbnail_path = output / THUMBNAIL_NAME
     encoded = [variant for variant in plan if not variant.is_original]
-    outputs = [thumbnail_path, *(output / f"{variant.label}.mp4" for variant in encoded)]
+    outputs = [thumbnail_path, *(paths[variant.label] for variant in encoded)]
     if source.resolve() in {path.resolve() for path in outputs}:
         raise InvalidMediaError("O original e os arquivos gerados precisam de caminhos distintos")
 
     output.mkdir(parents=True, exist_ok=True)
     _make_thumbnail(source, probe.stream_index, thumbnail_path)
     if encoded:
-        _encode(source, probe.stream_index, encoded, output)
+        _encode(source, probe.stream_index, [(v, paths[v.label]) for v in encoded])
 
     variants = tuple(
         VideoVariant(
             label=variant.label,
             width=variant.width,
             height=variant.height,
-            path=source if variant.is_original else output / f"{variant.label}.mp4",
-            size_bytes=(source if variant.is_original else output / f"{variant.label}.mp4")
-            .stat()
-            .st_size,
+            path=paths[variant.label],
+            size_bytes=paths[variant.label].stat().st_size,
             is_original=variant.is_original,
         )
         for variant in plan
     )
     default_variant = variants[0].label if variants else None
     return VideoResult(properties, thumbnail_path, variants, default_variant)
+
+
+def _variant_path(variant: _PlannedVariant, source: Path, output: Path) -> Path:
+    return source if variant.is_original else output / f"{variant.label}.mp4"
 
 
 def _read_probe(data: dict[str, Any]) -> _Probe:
@@ -250,14 +253,14 @@ def _make_thumbnail(source: Path, stream_index: int, thumbnail_path: Path) -> No
     )
 
 
-def _encode(source: Path, stream_index: int, variants: list[_PlannedVariant], output: Path) -> None:
-    count = len(variants)
+def _encode(source: Path, stream_index: int, targets: list[tuple[_PlannedVariant, Path]]) -> None:
+    """Gera todas as versões numa só execução: decodifica uma vez e divide com `split`."""
+    count = len(targets)
     split = f"[0:{stream_index}]split={count}" + "".join(f"[s{i}]" for i in range(count))
-    scales = [f"[s{i}]scale={v.width}:{v.height}[v{i}]" for i, v in enumerate(variants)]
+    scales = [f"[s{i}]scale={v.width}:{v.height}[v{i}]" for i, (v, _) in enumerate(targets)]
     args = [*ffmpeg.input_args(source), "-filter_complex", ";".join([split, *scales])]
-    for i, variant in enumerate(variants):
-        args += ["-map", f"[v{i}]", "-map", "0:a:0?", *_ENCODE_ARGS]
-        args.append(str(output / f"{variant.label}.mp4"))
+    for i, (_, path) in enumerate(targets):
+        args += ["-map", f"[v{i}]", "-map", "0:a:0?", *_ENCODE_ARGS, str(path)]
     ffmpeg.run(args)
 
 
