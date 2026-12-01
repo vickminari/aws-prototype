@@ -478,7 +478,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   │   ├── processing/       # (sprint 2) funções puras: caminho → dados extraídos + arquivos gerados
 │   │   │   │   ├── images.py     # Pillow, EXIF, miniatura, SVG
 │   │   │   │   ├── video.py      # regras de versões, miniatura do 1º quadro
-│   │   │   │   ├── audio.py      # propriedades do áudio
+│   │   │   │   ├── audio.py      # propriedades do áudio, capa embutida
 │   │   │   │   └── ffmpeg.py     # chamadas a ffmpeg/ffprobe (subprocess, timeout)
 │   │   │   ├── queue/            # (sprint 2) QueueService: base.py, sqs.py, memory.py, __init__.py (fábrica)
 │   │   │   └── storage/          # (sprint 2: v2) base.py, local.py, s3.py: POST pré-assinado, HEAD, range, ...
@@ -975,7 +975,14 @@ O tipo declarado na iniciação precisa bater com o detectado no `complete`; o M
 
 O `+faststart` põe o índice do MP4 no início do arquivo: o `<video>` começa a tocar enquanto baixa pela URL pré-assinada (download progressivo, sem streaming adaptativo).
 
-**Áudio — no worker (#74):** `ffprobe` → duração, bitrate, taxa de amostragem, canais e codec. A reprodução usa o próprio original (sem conversão). OGG/Vorbis tem suporte limitado no Safari: limitação conhecida, registrada no `docs/TESTES.md`. Capa embutida → `thumb.jpg` (lista de corte); sem capa, o frontend mostra um ícone.
+**Áudio — no worker (ADR-034; service implementado na #74, `services/processing/audio.py`):**
+
+| Regra | Detalhe |
+|---|---|
+| Propriedades | `ffprobe`: duração e bitrate do contêiner (com a faixa de áudio como reserva), taxa de amostragem, canais (1 = mono, 2 = estéreo) e codec (`mp3`, `pcm_s16le`, `vorbis`, `flac`, ...) |
+| Reprodução | O próprio original, sem conversão. OGG/Vorbis não toca no Safari anterior ao 17 (macOS) e ao 17.4 (iOS): limitação conhecida, a registrar no `docs/TESTES.md` (#89) |
+| Erros | Sem faixa de áudio ou sem duração conhecida → `INVALID_MEDIA`. Sem limite de duração (a cota de 100 MB já limita o tamanho) |
+| Capa embutida | Faixa de vídeo marcada como `attached_pic` (MP3/FLAC) → `thumb.jpg`, mesmo comando da miniatura do vídeo (`ffmpeg.extract_frame`, até 320 px de largura, sem upscale). Capa ilegível não derruba o áudio: fica sem miniatura e o frontend mostra um ícone |
 
 **Chamadas ao FFmpeg** (`processing/ffmpeg.py`, #73): `subprocess.run` com lista de argumentos (nunca `shell=True`), timeout (ffprobe 30 s; transcodificação 900 s), stderr capturado e resumido no log, entrada lida só do diretório temporário do job. A entrada vai como `file:<caminho absoluto>` com `-protocol_whitelist file` e `-format_whitelist` (só os demuxers dos formatos aceitos), para um arquivo malicioso não levar o FFmpeg a abrir URLs ou playlists HLS/concat (ADR-033). ffprobe sem sucesso → `InvalidMediaError`; FFmpeg ausente, timeout ou código de saída ≠ 0 → `MediaProcessingError`.
 
@@ -1016,7 +1023,7 @@ Essa sequência de commits fica visível no histórico (por isso o merge **não*
 | `services/` | Unitário com banco | SQLite em memória; regras de negócio e exceções de domínio |
 | `services/media_types.py` (sprint 2) | Unitário | Um cabeçalho real de cada formato aceito; `.txt` renomeado para `.png` → recusado; SVG com e sem raiz `<svg>` |
 | `services/processing/images.py` (sprint 2) | Unitário | Imagens geradas com Pillow dentro do teste (PNG com transparência, JPEG com EXIF e GPS sintéticos, GIF animado); SVG com entidade externa → recusado; imagem acima do limite de pixels → recusada |
-| `services/processing/video.py` e `audio.py` (sprint 2) | Unitário | Clipes gerados no próprio teste com `ffmpeg -f lavfi -i testsrc` / `sine` (vertical, 480p, sem áudio, AVI); conferem regras de versões, sem upscale, compatibilidade e limite de duração. Marcados `@pytest.mark.ffmpeg` e pulados se o FFmpeg não estiver instalado; o CI instala o FFmpeg |
+| `services/processing/video.py` e `audio.py` (sprint 2) | Unitário | Clipes gerados no próprio teste com `ffmpeg -f lavfi -i testsrc` / `sine` (vertical, 480p, sem áudio, AVI; áudio MP3, WAV, OGG e FLAC, mono e estéreo, com e sem capa); conferem regras de versões, sem upscale, compatibilidade, limite de duração e propriedades do áudio. Marcados `@pytest.mark.ffmpeg` e pulados se o FFmpeg não estiver instalado; o CI instala o FFmpeg |
 | `services/storage/s3.py`, `services/queue/sqs.py` (sprint 2) | Unitário | `moto[s3,sqs]`: POST pré-assinado, HEAD, leitura parcial, `delete_many`, URLs; publicar, receber, apagar, estender visibilidade |
 | `upload_service` (sprint 2) | Unitário com banco | 99 MB + 2 MB → `QuotaExceededError`; reserva e devolução; magic bytes diferentes do declarado → `UnsupportedFileError` e cota devolvida; `complete` repetido → `UploadNotPendingError`; objeto ausente → `UploadMissingError`; abandonados liberados |
 | `file_service` (sprint 2) | Unitário com banco | Pesquisa sem acento em nome, descrição e tags; filtro por tipo; combinação tipo + texto; paginação e ordenação; exclusão apaga derivados e devolve a cota |
@@ -2124,5 +2131,8 @@ Nota (sprint 2): encerrado para o código novo pelo ADR-030.
 
 **ADR-033 — Detalhes do processamento de vídeo não fixados no ADR-023 (issue #73)** | 2026-12-01 | Aceita (complementa o ADR-023)
 *Contexto:* ao implementar o `processing/video.py` surgiram casos que o ADR-023 não cobria: vídeos de celular gravados deitados com a rotação nos metadados, arquivos com capa embutida, vídeos sem duração no contêiner, falhas do próprio FFmpeg e arquivos montados para explorar o FFmpeg (um AVI ou MP4 com playlist HLS/concat dentro pode fazê-lo ler outros arquivos ou URLs). *Decisão:* (1) a resolução usa as dimensões exibidas (rotação de 90°/270° troca largura e altura), e as versões são escaladas para dimensões calculadas no Python e passadas explícitas ao `scale`, para o `media_variants` gravar exatamente o que foi gerado; (2) o rótulo da versão de topo é o próprio `{s}p`, sem arredondar; (3) a faixa usada é a primeira de vídeo que não é capa (`attached_pic`), mapeada pelo índice; (4) sem duração conhecida ou sem faixa de vídeo → `INVALID_MEDIA`; (5) falha, timeout ou ausência do FFmpeg → `MediaProcessingError` (`PROCESSING_ERROR`), tratada pelo worker como erro transitório; (6) entrada como `file:<caminho>` com `-protocol_whitelist file` e `-format_whitelist` restrito aos demuxers dos formatos aceitos; (7) miniatura com `min(320, largura)`, sem upscale. *Alternativas:* `-map 0:v:0` (pegaria a capa quando ela vem primeiro); deixar o `scale=-2` decidir as dimensões (o tamanho gravado poderia divergir do arquivo); aceitar vídeo sem duração (o limite de 10 min ficaria sem efeito). *Consequências:* o service continua puro e testável sem FFmpeg (o ffprobe/ffmpeg é simulado nos testes de regras); os testes com FFmpeg de verdade rodam no CI e são pulados localmente quando ele não está instalado.
+
+**ADR-034 — Detalhes do processamento de áudio (issue #74)** | 2026-12-01 | Aceita
+*Contexto:* a issue #74 fixa as propriedades do áudio (duração, bitrate, taxa de amostragem, canais, codec), a reprodução do original e, como desejável, a capa embutida. Ficaram em aberto: o que fazer quando o contêiner não informa duração ou bitrate, se o áudio tem limite de duração como o vídeo, e se uma capa ilegível deve derrubar o processamento. *Decisão:* (1) duração e bitrate vêm do contêiner (`format`) e, na falta, da faixa de áudio; sem duração → `INVALID_MEDIA`, como no vídeo; (2) sem limite de duração para áudio: a cota e o `MAX_UPLOAD_BYTES` (100 MB) já limitam o arquivo, e o ffprobe não decodifica o conteúdo; (3) a capa embutida (faixa `attached_pic`) é extraída com o mesmo comando da miniatura do vídeo, agora em `ffmpeg.extract_frame`; (4) se a extração da capa falhar, o áudio segue `ready` sem miniatura (a capa é opcional e não deve virar `failed`); (5) o original é reproduzido sem conversão, com a limitação do OGG/Vorbis no Safari antigo documentada. *Alternativas:* transcodificar tudo para MP3/AAC (mais CPU e um arquivo a mais por áudio, só para atender o Safari antigo); falhar o áudio inteiro quando a capa é ilegível. *Consequências:* o worker faz uma chamada ao ffprobe por áudio e, só quando há capa, uma ao ffmpeg; os helpers de leitura do JSON do ffprobe ficam em `ffmpeg.py`, compartilhados entre áudio e vídeo.
 
 <!-- Novas decisões: adicionar abaixo, numeração sequencial -->
