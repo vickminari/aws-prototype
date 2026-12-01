@@ -1,6 +1,6 @@
 # Backend — API FastAPI
 
-API do protótipo: cadastro, login com JWT e perfil de usuário. Python 3.12, FastAPI, SQLAlchemy 2, Pydantic v2.
+API do protótipo: cadastro, login com JWT, perfil de usuário e fluxo de upload de mídia. Python 3.12, FastAPI, SQLAlchemy 2, Pydantic v2.
 Decisões completas em `docs/ARQUITETURA.md` (§5 backend, §6 testes).
 
 ## Como rodar
@@ -210,6 +210,26 @@ pytest tests/unit/test_user_schemas.py tests/unit/test_auth_service.py tests/int
   As funções não fazem commit: quem chama confirma junto com o registro do arquivo.
 - Contratos da API em `schemas/file.py` (`UploadInit`, `UploadTicket`, `FileSummary`,
   `FileDetail`, `FileUpdate`, `FilePage`, `StorageUsageRead`), usados pelas #69 e #70.
+
+### Validar upload local (#69)
+
+O Compose usa `STORAGE_BACKEND=local` por padrão. O fluxo continua em três etapas: iniciar
+em `POST /api/files/uploads`, enviar o formulário assinado para `POST
+/api/files/_local-upload` e concluir em `POST /api/files/{id}/complete`. O endpoint local
+confere a assinatura, o tipo e o limite do formulário; não exige cookie nem token CSRF.
+
+1. Suba a API e o PostgreSQL seguindo [Como rodar localmente](../README.md#como-rodar-localmente).
+2. Com a interface de upload da #76 disponível, autentique-se no frontend e envie uma imagem
+   aceita. Confirme que ela aparece no Drive como pronta e que a cota reflete o tamanho real.
+   Áudio e vídeo são aceitos para processamento e retornam como `queued`.
+3. Para verificar a API sem o navegador, rode os testes de integração locais:
+
+   ```bash
+   cd backend
+   pytest tests/integration/test_upload_endpoints.py tests/integration/test_local_storage_upload.py
+   ```
+
+Os testes usam storage temporário; não precisam de S3 nem de credenciais AWS.
 
 ### Processamento de vídeo (sprint 2, #73)
 

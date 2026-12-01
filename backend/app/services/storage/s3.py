@@ -4,8 +4,9 @@ from typing import BinaryIO
 from urllib.parse import quote
 
 from botocore.exceptions import ClientError
+from fastapi import UploadFile
 
-from app.services.storage.base import ObjectInfo, StorageService, UploadForm
+from app.services.storage.base import ObjectInfo, StorageService, UploadForm, read_image
 
 
 class S3StorageService(StorageService):
@@ -18,7 +19,7 @@ class S3StorageService(StorageService):
         self.client = boto3.client("s3", region_name=region, endpoint_url=endpoint_url)
 
     def create_upload(
-        self, key: str, content_type: str, max_bytes: int, *, expires_in: int
+        self, key: str, content_type: str, max_bytes: int, expires_in: int
     ) -> UploadForm:
         if max_bytes < 1 or expires_in < 1:
             raise ValueError("upload size and expiration must be positive")
@@ -52,7 +53,11 @@ class S3StorageService(StorageService):
     def read_range(self, key: str, start: int, end: int) -> bytes:
         self._validate_range(start, end)
         response = self.client.get_object(Bucket=self.bucket, Key=key, Range=f"bytes={start}-{end}")
-        return response["Body"].read()
+        body = response["Body"]
+        try:
+            return body.read()
+        finally:
+            body.close()
 
     def download_to(self, key: str, path: Path) -> None:
         destination = Path(path)
@@ -69,19 +74,27 @@ class S3StorageService(StorageService):
             fileobj, self.bucket, key, ExtraArgs={"ContentType": content_type}
         )
 
+    def upload(self, key: str, file: UploadFile) -> None:
+        content, extension = read_image(file.file)
+        content_types = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
+        from io import BytesIO
+
+        self.upload_fileobj(key, BytesIO(content), content_types[extension])
+
     def delete(self, key: str) -> None:
         self.client.delete_object(Bucket=self.bucket, Key=key)
 
     def delete_many(self, keys: Sequence[str]) -> None:
         for offset in range(0, len(keys), 1000):
             batch = keys[offset : offset + 1000]
-            if batch:
-                response = self.client.delete_objects(
-                    Bucket=self.bucket,
-                    Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True},
-                )
-                if response.get("Errors"):
-                    raise RuntimeError("S3 failed to delete one or more objects")
+            if not batch:
+                continue
+            response = self.client.delete_objects(
+                Bucket=self.bucket,
+                Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True},
+            )
+            if response.get("Errors"):
+                raise RuntimeError("S3 failed to delete one or more objects")
 
     def get_url(self, key: str, *, download_name: str | None = None, expires_in: int = 3600) -> str:
         disposition = "inline"

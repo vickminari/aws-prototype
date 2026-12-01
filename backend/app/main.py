@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.controllers import (
     auth_controller,
+    file_controller,
     health_controller,
     local_storage_controller,
     user_controller,
@@ -37,8 +38,9 @@ from app.core.exceptions import (
     VideoTooLongError,
     WrongPasswordError,
 )
-from app.dependencies import get_storage, require_csrf
+from app.dependencies import get_queue, get_storage, require_csrf
 from app.schemas.error import ValidationErrorRead, ValidationIssue, error_response
+from app.services.queue import create_queue
 from app.services.storage import create_storage
 
 API_PREFIX = "/api"
@@ -165,9 +167,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     storage = create_storage(settings)
     app.include_router(health_controller.router, prefix=API_PREFIX)
     app.include_router(auth_controller.router, prefix=API_PREFIX)
+    app.include_router(file_controller.router, prefix=API_PREFIX)
     app.include_router(user_controller.router, prefix=API_PREFIX)
+    queue = create_queue(settings)
     if settings.storage_backend == "local":
         app.include_router(local_storage_controller.router, prefix=API_PREFIX)
+    app.dependency_overrides[get_queue] = lambda: queue
     app.dependency_overrides[get_storage] = lambda: storage
     if settings.storage_backend == "local":
         media_root = Path(__file__).resolve().parents[1] / "media"
