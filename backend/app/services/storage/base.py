@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
+from fastapi import UploadFile
+
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
 IMAGE_SIGNATURES = {
     "jpeg": (b"\xff\xd8\xff",),
@@ -51,7 +53,7 @@ class StorageService(ABC):
 
     @abstractmethod
     def create_upload(
-        self, key: str, content_type: str, max_bytes: int, *, expires_in: int
+        self, key: str, content_type: str, max_bytes: int, expires_in: int
     ) -> UploadForm:
         """Create a form that permits uploading one object under a bounded size."""
 
@@ -74,6 +76,10 @@ class StorageService(ABC):
     @abstractmethod
     def upload_fileobj(self, key: str, fileobj: BinaryIO, content_type: str) -> None:
         """Upload a file-like object, used by profile images."""
+
+    @abstractmethod
+    def upload(self, key: str, file: UploadFile) -> None:
+        """Validate and store a profile image upload."""
 
     @abstractmethod
     def delete(self, key: str) -> None:

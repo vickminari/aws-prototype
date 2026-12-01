@@ -5,11 +5,13 @@ import mimetypes
 import shutil
 import time
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 from urllib.parse import quote
 
-from app.services.storage.base import ObjectInfo, StorageService, UploadForm
+from fastapi import UploadFile
+
+from app.services.storage.base import ObjectInfo, StorageService, UploadForm, read_image
 
 
 def _upload_signature(
@@ -50,7 +52,7 @@ class LocalStorageService(StorageService):
         self.csrf_secret = csrf_secret
 
     def create_upload(
-        self, key: str, content_type: str, max_bytes: int, *, expires_in: int
+        self, key: str, content_type: str, max_bytes: int, expires_in: int
     ) -> UploadForm:
         if max_bytes < 1 or expires_in < 1:
             raise ValueError("upload size and expiration must be positive")
@@ -93,6 +95,13 @@ class LocalStorageService(StorageService):
         with destination.open("wb") as target:
             shutil.copyfileobj(fileobj, target)
 
+    def upload(self, key: str, file: UploadFile) -> None:
+        content, extension = read_image(file.file)
+        content_types = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
+        from io import BytesIO
+
+        self.upload_fileobj(key, BytesIO(content), content_types[extension])
+
     def delete(self, key: str) -> None:
         self._path_for(key).unlink(missing_ok=True)
 
@@ -105,7 +114,16 @@ class LocalStorageService(StorageService):
         return f"/api/media/{quote(key, safe='/')}"
 
     def _path_for(self, key: str) -> Path:
-        path = (self.media_root / key).resolve()
+        relative = PurePosixPath(key)
+        if (
+            "\\" in key
+            or ":" in key
+            or relative.is_absolute()
+            or not relative.parts
+            or any(part in {"", ".", ".."} for part in relative.parts)
+        ):
+            raise ValueError("invalid storage key")
+        path = self.media_root.joinpath(*relative.parts).resolve()
         if not path.is_relative_to(self.media_root):
             raise ValueError("storage key escapes media directory")
         return path

@@ -15,6 +15,8 @@ KNOWN_WRITES = {
     ("PUT", "/api/users/me/password"),
     ("POST", "/api/users/me/avatar"),
     ("DELETE", "/api/users/me/avatar"),
+    ("POST", "/api/files/uploads"),
+    ("POST", "/api/files/{file_id}/complete"),
 }
 
 
@@ -57,6 +59,7 @@ def test_every_write_route_rejects_invalid_csrf_without_side_effects(
         logged_client.headers["Origin"] = "https://evil.example.com"
 
     for method, path in write_routes(app):
+        path = path.replace("{file_id}", "00000000-0000-0000-0000-000000000001")
         assert "{" not in path, f"Inclua valores de exemplo para {path}"
         response = logged_client.request(method, path)
 
