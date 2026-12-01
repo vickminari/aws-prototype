@@ -87,6 +87,55 @@ def run(args: Sequence[str], *, timeout: float = FFMPEG_TIMEOUT_SECONDS) -> None
         raise MediaProcessingError()
 
 
+def extract_frame(
+    source: str | Path, stream_index: int, output_path: str | Path, *, max_width: int
+) -> None:
+    """Salva o 1º quadro da faixa `stream_index` como JPEG com até `max_width` px de largura.
+
+    Usado na miniatura do vídeo e na capa embutida do áudio. Imagens menores não são ampliadas.
+
+    Raises:
+        MediaProcessingError: ffmpeg ausente, timeout ou falha ao decodificar o quadro.
+    """
+    run(
+        [
+            *input_args(source),
+            "-map",
+            f"0:{stream_index}",
+            "-frames:v",
+            "1",
+            "-vf",
+            f"scale='min({max_width},iw)':-2",
+            "-q:v",
+            "3",
+            "-update",
+            "1",
+            str(output_path),
+        ]
+    )
+
+
+# Valores do JSON do ffprobe podem faltar, vir como texto ou como "N/A"
+def positive_float(value: Any) -> float | None:
+    """Converte para `float`; ausente, inválido, zero, negativo ou infinito vira `None`."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if 0 < number < float("inf") else None
+
+
+def positive_int(value: Any) -> int | None:
+    """Como `positive_float`, truncado para `int`."""
+    number = positive_float(value)
+    return int(number) if number is not None else None
+
+
+def optional_text(value: Any) -> str | None:
+    """Texto sem espaços nas pontas; vazio ou não-texto vira `None`."""
+    return value.strip() or None if isinstance(value, str) else None
+
+
 def _file_url(path: str | Path) -> str:
     # "file:" impede que um nome começando com "-" vire opção ou seja lido como outro protocolo
     return f"file:{Path(path).resolve()}"
