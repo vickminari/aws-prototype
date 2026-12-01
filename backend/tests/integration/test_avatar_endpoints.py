@@ -1,7 +1,6 @@
 from collections.abc import Iterator
 
 import pytest
-from fastapi import UploadFile
 
 from app.dependencies import get_storage
 
@@ -11,9 +10,9 @@ class FakeStorage:
         self.objects: dict[str, bytes] = {}
         self.deleted: list[str] = []
 
-    def upload(self, key: str, file: UploadFile) -> None:
-        self.objects[key] = file.file.read()
-        file.file.seek(0)
+    def upload_fileobj(self, key: str, file, content_type: str) -> None:
+        self.objects[key] = file.read()
+        file.seek(0)
 
     def delete(self, key: str) -> None:
         self.deleted.append(key)
@@ -40,7 +39,8 @@ def test_upload_avatar_uses_signature_and_returns_url(csrf_client, auth_user, st
     )
 
     assert response.status_code == 200
-    assert response.json()["profile_image_url"].startswith("https://storage.example/avatars/")
+    assert response.json()["profile_image_url"].startswith("https://storage.example/users/")
+    assert "/profile/" in response.json()["profile_image_url"]
     assert list(storage.objects) == [auth_user.profile_image_key]
     assert auth_user.profile_image_key.endswith(".png")
 
@@ -62,8 +62,8 @@ def test_upload_avatar_rejects_invalid_signature_or_size(csrf_client, auth_user,
 
 
 def test_second_upload_deletes_previous_and_delete_clears_image(csrf_client, auth_user, storage):
-    first = csrf_client.post("/api/users/me/avatar", files={"file": ("one.png", PNG, "image/png")})
-    first_key = "avatars/" + first.json()["profile_image_url"].split("/avatars/", 1)[1]
+    csrf_client.post("/api/users/me/avatar", files={"file": ("one.png", PNG, "image/png")})
+    first_key = auth_user.profile_image_key
     second = csrf_client.post("/api/users/me/avatar", files={"file": ("two.png", PNG, "image/png")})
 
     assert second.status_code == 200
