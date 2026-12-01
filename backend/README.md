@@ -50,6 +50,12 @@ Testes ficam em `tests/unit/` (funções e services) e `tests/integration/` (rot
 Nome: `test_<acao>_<cenario>_<resultado>`, ex.: `test_register_with_existing_email_returns_409`.
 Os testes não precisam de PostgreSQL: usam SQLite em memória, recriado a cada teste.
 
+Os testes de vídeo com FFmpeg de verdade (`tests/unit/test_video_processing.py`, marcador
+`ffmpeg`) geram os clipes na hora com `ffmpeg -f lavfi` e são **pulados** se `ffmpeg` e
+`ffprobe` não estiverem no PATH (o motivo aparece no resumo do `pytest`). O CI instala o FFmpeg.
+Para rodá-los localmente, instale o FFmpeg (Windows: `winget install Gyan.FFmpeg`;
+Debian/Ubuntu: `apt install ffmpeg`); `pytest -m ffmpeg` roda só eles.
+
 ### Fixtures (`tests/conftest.py`)
 
 | Fixture | O que entrega |
@@ -203,6 +209,27 @@ pytest tests/unit/test_user_schemas.py tests/unit/test_auth_service.py tests/int
   As funções não fazem commit: quem chama confirma junto com o registro do arquivo.
 - Contratos da API em `schemas/file.py` (`UploadInit`, `UploadTicket`, `FileSummary`,
   `FileDetail`, `FileUpdate`, `FilePage`, `StorageUsageRead`), usados pelas #69 e #70.
+
+### Processamento de vídeo (sprint 2, #73)
+
+Services puros em `services/processing/` (recebem caminhos e não acessam S3, fila nem banco):
+
+- `ffmpeg.py`: `probe(path)` (JSON do ffprobe) e `run(args)` (ffmpeg), sempre com lista de
+  argumentos, timeout (30 s / 900 s) e entrada restrita a arquivo local dos formatos aceitos.
+  Arquivo ilegível → `InvalidMediaError`; FFmpeg ausente, timeout ou falha → `MediaProcessingError`
+  (`PROCESSING_ERROR`, retentável).
+- `video.py`: `process_video(original, saida, max_duration_seconds=...)` devolve um `VideoResult`
+  com `properties` (para `video_metadata`), `thumbnail_path` (`thumb.jpg`, 1º quadro, até 320 px
+  de largura), `variants` (para `media_variants`, maior primeiro) e `default_variant`. Acima do
+  limite lança `VideoTooLongError` (`VIDEO_TOO_LONG`) sem gerar nada. Regras de versões no ADR-023.
+
+  | Original | Versões |
+  |---|---|
+  | MP4 H.264 1920×1080 | `1080p` = original, `720p.mp4`, `480p.mp4` |
+  | AVI 1280×720 | `720p.mp4` (transcodificado), `480p.mp4` |
+  | MP4 H.264 1080×1920 (vertical) | `1080p` = original, `720p.mp4` (720×1280), `480p.mp4` |
+  | MP4 H.264 640×360 | `360p` = original |
+  | MP4 H.264 3840×2160 | `1080p.mp4`, `720p.mp4`, `480p.mp4` (original só para download) |
 
 ### Migrações (Alembic)
 
