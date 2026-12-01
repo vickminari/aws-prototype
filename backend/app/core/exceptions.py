@@ -123,6 +123,20 @@ class InvalidMediaError(DomainError):
     message = "Arquivo de mídia inválido"
 
 
+class VideoTooLongError(DomainError):
+    """Vídeo acima de `VIDEO_MAX_DURATION_SECONDS`; falha permanente, sem retentativa (ADR-023)."""
+
+    code = "VIDEO_TOO_LONG"
+    message = "O vídeo passa da duração máxima permitida"
+
+
+class MediaProcessingError(DomainError):
+    """Falha ao rodar o FFmpeg (ausente, timeout ou erro na codificação); pode ser retentada."""
+
+    code = "PROCESSING_ERROR"
+    message = "Não foi possível processar o arquivo de mídia"
+
+
 class UploadNotPendingError(DomainError):
     """`complete` de um arquivo que não está mais aguardando o envio."""
 

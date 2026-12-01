@@ -620,6 +620,8 @@ A API não renderiza HTML; por isso a **View** do backend é a camada de **schem
 | `UnsupportedFileError` (tipo declarado não aceito ou magic bytes diferentes) | `UNSUPPORTED_FILE` | 422 |
 | `UploadNotPendingError` (`complete` de arquivo que não está `pending_upload`) | `UPLOAD_NOT_PENDING` | 409 |
 | `UploadMissingError` (`complete` sem o objeto no S3) | `UPLOAD_MISSING` | 409 |
+| `VideoTooLongError` (worker: vídeo acima de `VIDEO_MAX_DURATION_SECONDS`, sem retentativa) | `VIDEO_TOO_LONG` | 422 |
+| `MediaProcessingError` (worker: FFmpeg ausente, timeout ou falha; retentável) | `PROCESSING_ERROR` | 500 |
 
 Os códigos acima são os que o frontend usa para mostrar a mensagem certa. Formato padrão de erro: `{"detail": "mensagem legível", "code": "QUOTA_EXCEEDED"}`. Todo 401 traz `WWW-Authenticate: Cookie realm="api"` (ADR-010).
 
@@ -954,20 +956,20 @@ O tipo declarado na iniciação precisa bater com o detectado no `complete`; o M
 - **SVG:** lido com `defusedxml`; dimensões por `width`/`height` ou `viewBox`. Não é rasterizado: a miniatura é o próprio arquivo, exibido sempre em `<img>` (onde scripts não executam). Profundidade de cor, DPI e EXIF ficam nulos. No "baixar", o SVG vai como `attachment`.
 - Imagem ilegível → 422 `UNSUPPORTED_FILE`, objeto apagado e cota devolvida.
 
-**Vídeo — no worker (ADR-023, #73):**
+**Vídeo — no worker (ADR-023, ADR-033; service implementado na #73, `services/processing/video.py`):**
 
 | Regra | Detalhe |
 |---|---|
 | Propriedades | `ffprobe -print_format json -show_format -show_streams`: duração, resolução, fps, codecs, bitrate, contêiner |
-| Limite | Duração > `VIDEO_MAX_DURATION_SECONDS` (600 s) → `failed` com `VIDEO_TOO_LONG`, sem retentativa |
-| Miniatura | 1º quadro: `-frames:v 1 -vf scale=320:-2` → `thumb.jpg` |
-| Medida da resolução | `s = min(largura, altura)`: um vídeo vertical 1080×1920 conta como 1080p |
+| Limite | Duração > `VIDEO_MAX_DURATION_SECONDS` (600 s) → `failed` com `VIDEO_TOO_LONG`, sem retentativa; checado antes de qualquer codificação. Sem faixa de vídeo ou sem duração conhecida → `INVALID_MEDIA` |
+| Miniatura | 1º quadro: `-frames:v 1 -vf scale='min(320,iw)':-2` → `thumb.jpg` (até 320 px de largura, sem upscale) |
+| Medida da resolução | `s = min(largura, altura)` nas dimensões **exibidas** (a rotação gravada pelo celular troca largura e altura): um vídeo vertical 1080×1920 conta como 1080p |
 | Compatível com o navegador | Contêiner MP4, MOV ou WebM; vídeo H.264, VP8, VP9 ou AV1 em `yuv420p`; áudio ausente ou AAC, MP3, Opus ou Vorbis |
-| Versão de topo (`s` ≤ 1080) | Compatível: aponta para o próprio original (`is_original = true`, rótulo `{s}p` arredondado para 1080/720/480 quando bate). Incompatível (AVI, HEVC, ProRes...): `{s}p.mp4` transcodificado sem mudar a resolução |
-| Versões menores | Para cada alvo `t` ∈ {1080, 720, 480} com `t < s`: `{t}p.mp4`, escalado pelo lado menor, mantendo a proporção e dimensões pares. **Sem upscale** |
+| Versão de topo (`s` ≤ 1080) | Compatível: aponta para o próprio original (`is_original = true`, rótulo `{s}p`, ex.: `1080p`, `720p`, `360p`). Incompatível (AVI, HEVC, ProRes...): `{s}p.mp4` transcodificado sem mudar a resolução (dimensões ímpares viram pares) |
+| Versões menores | Para cada alvo `t` ∈ {1080, 720, 480} com `t < s`: `{t}p.mp4`, escalado pelo lado menor, mantendo a proporção e dimensões pares (ex.: 1920×1080 → 854×480). **Sem upscale** |
 | Original acima de 1080p | Fica só para download; as versões vêm da linha acima (1080p, 720p, 480p) |
 | Original abaixo de 480p | Uma versão só, na resolução original |
-| Parâmetros de codificação | Decodifica uma vez com `-filter_complex "split=N"`; `-c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart`; `-map 0:v:0 -map 0:a:0?` (vídeo sem áudio funciona) |
+| Parâmetros de codificação | Decodifica uma vez com `-filter_complex "split=N"` a partir da faixa de vídeo principal (capas embutidas, `attached_pic`, são ignoradas); `-c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart`; `-map 0:v:0 -map 0:a:0?` (vídeo sem áudio funciona) |
 | Padrão de reprodução | `default_variant` = maior versão ≤ 1080 (RF-2.11) |
 | Cota | Versões e miniatura não contam (ADR-022) |
 
@@ -975,7 +977,7 @@ O `+faststart` põe o índice do MP4 no início do arquivo: o `<video>` começa 
 
 **Áudio — no worker (#74):** `ffprobe` → duração, bitrate, taxa de amostragem, canais e codec. A reprodução usa o próprio original (sem conversão). OGG/Vorbis tem suporte limitado no Safari: limitação conhecida, registrada no `docs/TESTES.md`. Capa embutida → `thumb.jpg` (lista de corte); sem capa, o frontend mostra um ícone.
 
-**Chamadas ao FFmpeg** (`processing/ffmpeg.py`): `subprocess.run` com lista de argumentos (nunca `shell=True`), timeout (ffprobe 30 s; transcodificação 900 s), stderr capturado e resumido no log, entrada lida só do diretório temporário do job.
+**Chamadas ao FFmpeg** (`processing/ffmpeg.py`, #73): `subprocess.run` com lista de argumentos (nunca `shell=True`), timeout (ffprobe 30 s; transcodificação 900 s), stderr capturado e resumido no log, entrada lida só do diretório temporário do job. A entrada vai como `file:<caminho absoluto>` com `-protocol_whitelist file` e `-format_whitelist` (só os demuxers dos formatos aceitos), para um arquivo malicioso não levar o FFmpeg a abrir URLs ou playlists HLS/concat (ADR-033). ffprobe sem sucesso → `InvalidMediaError`; FFmpeg ausente, timeout ou código de saída ≠ 0 → `MediaProcessingError`.
 
 ### 5.12 Cota de armazenamento (#64 e #69, ADR-022)
 
@@ -2119,5 +2121,8 @@ Nota (sprint 2): encerrado para o código novo pelo ADR-030.
 
 **ADR-032 — Escala agendada como padrão de custo da sprint 2 (issue #63)** | 2026-11-28 | Aceita
 *Contexto:* o report 09 estimou ~US$ 50–60 para a sprint com tudo ligado 24/7 e ~US$ 30–35 com escala agendada; o `proto2-budget` é de US$ 40/mês; os créditos (US$ 148,55) cobririam os dois cenários, mas o Budget não. *Decisão:* o ASG do app (`proto2-asg-app`, #85) tem ações agendadas obrigatórias, com desejada 0 de madrugada e 1 de manhã, e fica em 0 nos dias sem uso; o ASG dos workers fica com mínimo 0 e só sobe para 1 na demo e no teste de carga. *Alternativas:* deixar tudo 24/7 (passaria do Budget e gastaria créditos à toa); ligar e desligar à mão (depende de alguém lembrar). *Consequências:* o custo previsto fica em ~US$ 30–35; quem for usar o app de madrugada sobe a desejada para 1 manualmente e devolve a 0 ao terminar.
+
+**ADR-033 — Detalhes do processamento de vídeo não fixados no ADR-023 (issue #73)** | 2026-12-01 | Aceita (complementa o ADR-023)
+*Contexto:* ao implementar o `processing/video.py` surgiram casos que o ADR-023 não cobria: vídeos de celular gravados deitados com a rotação nos metadados, arquivos com capa embutida, vídeos sem duração no contêiner, falhas do próprio FFmpeg e arquivos montados para explorar o FFmpeg (um AVI ou MP4 com playlist HLS/concat dentro pode fazê-lo ler outros arquivos ou URLs). *Decisão:* (1) a resolução usa as dimensões exibidas (rotação de 90°/270° troca largura e altura), e as versões são escaladas para dimensões calculadas no Python e passadas explícitas ao `scale`, para o `media_variants` gravar exatamente o que foi gerado; (2) o rótulo da versão de topo é o próprio `{s}p`, sem arredondar; (3) a faixa usada é a primeira de vídeo que não é capa (`attached_pic`), mapeada pelo índice; (4) sem duração conhecida ou sem faixa de vídeo → `INVALID_MEDIA`; (5) falha, timeout ou ausência do FFmpeg → `MediaProcessingError` (`PROCESSING_ERROR`), tratada pelo worker como erro transitório; (6) entrada como `file:<caminho>` com `-protocol_whitelist file` e `-format_whitelist` restrito aos demuxers dos formatos aceitos; (7) miniatura com `min(320, largura)`, sem upscale. *Alternativas:* `-map 0:v:0` (pegaria a capa quando ela vem primeiro); deixar o `scale=-2` decidir as dimensões (o tamanho gravado poderia divergir do arquivo); aceitar vídeo sem duração (o limite de 10 min ficaria sem efeito). *Consequências:* o service continua puro e testável sem FFmpeg (o ffprobe/ffmpeg é simulado nos testes de regras); os testes com FFmpeg de verdade rodam no CI e são pulados localmente quando ele não está instalado.
 
 <!-- Novas decisões: adicionar abaixo, numeração sequencial -->

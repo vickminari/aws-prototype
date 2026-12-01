@@ -28,12 +28,14 @@ from app.core.exceptions import (
     InvalidMediaError,
     InvalidPasswordError,
     InvalidTokenError,
+    MediaProcessingError,
     NotFoundError,
     QuotaExceededError,
     UnsupportedFileError,
     UploadMissingError,
     UploadNotPendingError,
     UsernameAlreadyExistsError,
+    VideoTooLongError,
     WrongPasswordError,
 )
 from app.dependencies import get_queue, get_storage, require_csrf
@@ -62,6 +64,9 @@ DOMAIN_ERROR_STATUS: dict[type[DomainError], int] = {
     InvalidMediaError: 422,
     UploadNotPendingError: 409,
     UploadMissingError: 409,
+    # Erros do processamento: chegam ao usuário pelo `error_code` do arquivo (worker)
+    VideoTooLongError: 422,
+    MediaProcessingError: 500,
 }
 DEFAULT_DOMAIN_ERROR_STATUS = 400
 INTERNAL_ERROR_DETAIL = "Erro interno do servidor"

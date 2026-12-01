@@ -43,6 +43,9 @@ packages = ["app"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra"
+markers = [
+    "ffmpeg: usa FFmpeg/ffprobe de verdade; pulado se não estiverem instalados (o CI instala)",
+]
 
 [tool.coverage.run]
 source = ["app"]

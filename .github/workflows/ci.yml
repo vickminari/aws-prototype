@@ -41,6 +41,10 @@ jobs:
       - name: Formatação (ruff format --check)
         run: uv run --no-sync ruff format --check .
 
+      # Testes de vídeo (#73) usam ffmpeg/ffprobe de verdade; sem eles seriam pulados
+      - name: Instalar FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Testes com cobertura (mínimo 70%)
         run: uv run --no-sync pytest --cov=app --cov-report=term-missing --cov-fail-under=70
 
