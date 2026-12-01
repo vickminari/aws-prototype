@@ -20,7 +20,7 @@ from app.core.exceptions import (
     UploadNotPendingError,
 )
 from app.models import ImageMetadata, MediaObject, User
-from app.schemas.file import FileDetail, UploadInit, UploadTicket, media_type_for
+from app.schemas.file import FileDetail, UploadForm, UploadInit, UploadTicket, media_type_for
 from app.services import quota_service
 from app.services.media_types import detect_media_type, validate_declared_format
 from app.services.processing.images import process_image
@@ -79,7 +79,7 @@ def init_upload(
             key,
             payload.content_type,
             payload.size_bytes,
-            settings.upload_url_expire_seconds,
+            expires_in=settings.upload_url_expire_seconds,
         )
         db.commit()
     finally:
@@ -88,7 +88,7 @@ def init_upload(
 
     return UploadTicket(
         file_id=file_id,
-        upload=upload,
+        upload=UploadForm(url=upload.url, fields=upload.fields),
         expires_in=settings.upload_url_expire_seconds,
     )
 
@@ -147,7 +147,7 @@ def complete_upload(
         raise UploadNotPendingError()
 
     object_info = storage.head(media.storage_key)
-    if object_info is None or object_info["size_bytes"] > media.size_bytes:
+    if object_info is None or object_info.size_bytes > media.size_bytes:
         raise UploadMissingError()
 
     content_prefix = storage.read_range(media.storage_key, 0, 63)
@@ -157,7 +157,7 @@ def complete_upload(
         _discard_invalid_upload(db, storage, media)
         raise
 
-    actual_size = object_info["size_bytes"]
+    actual_size = object_info.size_bytes
     if actual_size < media.size_bytes:
         quota_service.release(db, media.owner_id, media.size_bytes - actual_size)
     media.size_bytes = actual_size
@@ -255,7 +255,9 @@ def _file_detail(media: MediaObject, storage: StorageService) -> FileDetail:
         updated_at=media.updated_at,
         processed_at=media.processed_at,
         view_url=storage.get_url(media.storage_key),
-        download_url=storage.get_url(media.storage_key),
+        download_url=storage.get_url(
+            media.storage_key, download_name=media.original_filename
+        ),
         image=media.image,
         video=media.video,
         audio=media.audio,

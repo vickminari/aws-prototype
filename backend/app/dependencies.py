@@ -42,7 +42,7 @@ cookie_scheme = APIKeyCookie(
 def require_csrf(request: Request, settings: Settings = Depends(get_settings)) -> None:
     """Require CSRF on writes, except the local upload route protected by signed fields."""
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
-        if request.url.path == "/api/files/_local-upload":
+        if settings.storage_backend == "local" and request.url.path == "/api/files/_local-upload":
             return
         validate_csrf_request(request, settings)
 

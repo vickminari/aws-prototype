@@ -2,9 +2,8 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
-from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.core.config import Settings, get_settings
 from app.core.exceptions import (
@@ -21,7 +20,6 @@ from app.schemas.error import CSRF_FAILURE_RESPONSE, UNAUTHENTICATED_RESPONSE, e
 from app.schemas.file import FileDetail, UploadInit, UploadTicket
 from app.services.queue.memory import MemoryQueue
 from app.services.storage import StorageService
-from app.services.storage.local import LocalStorageService
 from app.services.upload_service import complete_upload, init_upload
 
 router = APIRouter(prefix="/files", tags=["files"])
@@ -124,37 +122,3 @@ def complete(
     result = complete_upload(db, storage, queue, current_user, file_id, settings)
     response.status_code = result.status_code
     return result.file
-
-
-@router.post(
-    "/_local-upload",
-    status_code=204,
-    response_class=Response,
-    include_in_schema=False,
-)
-async def local_upload(
-    request: Request, storage: StorageService = Depends(get_storage)
-) -> Response:
-    """Receive a signed local-storage form without cookies or a CSRF header."""
-    if not isinstance(storage, LocalStorageService):
-        raise HTTPException(status_code=404, detail="Not found")
-
-    form = await request.form()
-    try:
-        uploaded_file = form.get("file")
-        if not isinstance(uploaded_file, StarletteUploadFile):
-            raise HTTPException(status_code=422, detail="Missing file")
-        fields = {
-            key: value
-            for key, value in form.multi_items()
-            if key != "file" and isinstance(value, str)
-        }
-        try:
-            storage.accept_local_upload(fields, uploaded_file.file)
-        except OverflowError as exc:
-            raise HTTPException(status_code=413, detail="File exceeds upload ticket limit") from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=403, detail="Invalid upload ticket") from exc
-    finally:
-        await form.close()
-    return Response(status_code=204)

@@ -1,6 +1,6 @@
+from typing import BinaryIO
 from uuid import uuid4
 
-from fastapi import UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,7 +15,8 @@ from app.core.exceptions import (
 from app.core.security import hash_password, verify_password
 from app.models import User
 from app.schemas.user import PasswordChange, UserProfileRead, UserUpdate
-from app.services.storage.base import StorageService, read_image
+from app.services.storage import StorageService, build_profile_image_key
+from app.services.storage.base import read_image
 
 
 def to_read(user: User, storage: StorageService | None = None) -> UserProfileRead:
@@ -59,7 +60,7 @@ def update_profile(db: Session, user: User, payload: UserUpdate) -> User:
     return user
 
 
-def update_avatar(db: Session, user: User, file: UploadFile, storage: StorageService) -> User:
+def update_avatar(db: Session, user: User, file: BinaryIO, storage: StorageService) -> User:
     """Validates, stores and associates a new profile image."""
     try:
         _, extension = read_image(file)
@@ -67,8 +68,9 @@ def update_avatar(db: Session, user: User, file: UploadFile, storage: StorageSer
         raise InvalidImageError() from exc
 
     old_key = user.profile_image_key
-    key = f"avatars/{user.id}/{uuid4()}.{extension}"
-    storage.upload(key, file)
+    key = build_profile_image_key(user.id, uuid4(), extension)
+    content_types = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
+    storage.upload_fileobj(key, file, content_types[extension])
     if old_key:
         storage.delete(old_key)
     user.profile_image_key = key

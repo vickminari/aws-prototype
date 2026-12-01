@@ -8,6 +8,7 @@ from PIL import Image
 
 from app.dependencies import get_current_user, get_storage
 from app.models import MediaObject
+from app.services.storage.base import ObjectInfo, UploadForm
 from app.services.storage.local import LocalStorageService
 
 MB = 1024 * 1024
@@ -20,14 +21,14 @@ class FakeUploadStorage:
         self.deleted: list[str] = []
 
     def create_upload(self, key: str, content_type: str, max_bytes: int, expires_in: int):
-        return {
-            "url": "https://storage.example/upload",
-            "fields": {"key": key, "Content-Type": content_type},
-        }
+        return UploadForm(
+            url="https://storage.example/upload",
+            fields={"key": key, "Content-Type": content_type},
+        )
 
     def head(self, key: str):
         content = self.objects.get(key)
-        return None if content is None else {"size_bytes": len(content)}
+        return None if content is None else ObjectInfo(len(content), "application/octet-stream")
 
     def read_range(self, key: str, start: int, end: int) -> bytes:
         return self.objects[key][start : end + 1]
@@ -45,7 +46,9 @@ class FakeUploadStorage:
         self.deleted.append(key)
         self.objects.pop(key, None)
 
-    def get_url(self, key: str) -> str:
+    def get_url(
+        self, key: str, *, download_name: str | None = None, expires_in: int = 3600
+    ) -> str:
         return f"https://storage.example/{key}"
 
 
@@ -283,14 +286,19 @@ def test_complete_video_queues_file_for_processing(
 
 
 def test_local_storage_upload_accepts_valid_ticket_without_csrf(client, app, tmp_path):
-    storage = LocalStorageService(media_root=tmp_path, secret="test-local-upload-secret")
+    from app.core.config import get_settings
+
+    settings = app.dependency_overrides[get_settings]()
+    storage = LocalStorageService(media_root=tmp_path, csrf_secret=settings.csrf_secret)
     app.dependency_overrides[get_storage] = lambda: storage
     content = _png_bytes()
-    ticket = storage.create_upload("users/u/images/f/original.png", "image/png", len(content), 900)
+    ticket = storage.create_upload(
+        "users/u/images/f/original.png", "image/png", len(content), expires_in=900
+    )
 
     response = client.post(
-        ticket["url"],
-        data=ticket["fields"],
+        ticket.url,
+        data=ticket.fields,
         files={"file": ("photo.png", content, "image/png")},
     )
 
@@ -299,14 +307,19 @@ def test_local_storage_upload_accepts_valid_ticket_without_csrf(client, app, tmp
 
 
 def test_local_storage_upload_rejects_modified_ticket(client, app, tmp_path):
-    storage = LocalStorageService(media_root=tmp_path, secret="test-local-upload-secret")
+    from app.core.config import get_settings
+
+    settings = app.dependency_overrides[get_settings]()
+    storage = LocalStorageService(media_root=tmp_path, csrf_secret=settings.csrf_secret)
     app.dependency_overrides[get_storage] = lambda: storage
-    ticket = storage.create_upload("users/u/images/f/original.png", "image/png", 100, 900)
-    ticket["fields"]["key"] = "users/other/images/f/original.png"
+    ticket = storage.create_upload(
+        "users/u/images/f/original.png", "image/png", 100, expires_in=900
+    )
+    fields = ticket.fields | {"key": "users/other/images/f/original.png"}
 
     response = client.post(
-        ticket["url"],
-        data=ticket["fields"],
+        ticket.url,
+        data=fields,
         files={"file": ("photo.png", _png_bytes(), "image/png")},
     )
 

@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from app.models import RevokedToken, User
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+CSRF_EXEMPT_WRITES = {("POST", "/api/files/_local-upload")}
 KNOWN_WRITES = {
     ("POST", "/api/auth/register"),
     ("POST", "/api/auth/login"),
@@ -20,12 +21,12 @@ KNOWN_WRITES = {
 
 
 def write_routes(app):
-    """Lista as escritas pelo OpenAPI; `app.routes` não expõe routers incluídos nesta versão."""
+    """Lista as escritas protegidas por CSRF, exceto o upload local assinado."""
     return sorted(
         (method.upper(), path)
         for path, operations in app.openapi()["paths"].items()
         for method in operations
-        if method.upper() not in SAFE_METHODS
+        if method.upper() not in SAFE_METHODS and (method.upper(), path) not in CSRF_EXEMPT_WRITES
     )
 
 

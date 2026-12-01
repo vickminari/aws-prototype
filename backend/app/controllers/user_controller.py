@@ -66,7 +66,7 @@ async def upload_avatar(
     current_user: User = Depends(get_current_user),
     storage: StorageService = Depends(get_storage),
 ) -> UserProfileRead:
-    updated = user_service.update_avatar(db, current_user, file, storage)
+    updated = user_service.update_avatar(db, current_user, file.file, storage)
     return user_service.to_read(updated, storage)
 
 
