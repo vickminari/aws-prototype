@@ -1,4 +1,6 @@
 from abc import ABC, abstractmethod
+from pathlib import Path
+from typing import BinaryIO
 
 from fastapi import UploadFile
 
@@ -32,6 +34,32 @@ class StorageService(ABC):
     """Interface for storage backends (local filesystem or S3)."""
 
     @abstractmethod
+    def create_upload(
+        self, key: str, content_type: str, max_bytes: int, expires_in: int
+    ) -> dict[str, object]:
+        """Create a signed upload form restricted to a key, MIME type and size."""
+
+    @abstractmethod
+    def head(self, key: str) -> dict[str, int | str] | None:
+        """Return object size and MIME type, or ``None`` when it does not exist."""
+
+    @abstractmethod
+    def read_range(self, key: str, start: int, end: int) -> bytes:
+        """Read an inclusive byte range from an object."""
+
+    @abstractmethod
+    def download_to(self, key: str, path: str | Path) -> None:
+        """Download an object to a local path."""
+
+    @abstractmethod
+    def upload_file(self, key: str, path: str | Path, content_type: str) -> None:
+        """Upload a local file with its declared content type."""
+
+    @abstractmethod
+    def upload_fileobj(self, key: str, fileobj: BinaryIO, content_type: str) -> None:
+        """Upload a binary stream with its declared content type."""
+
+    @abstractmethod
     def upload(self, key: str, file: UploadFile) -> None:
         """Store the uploaded file under the given *key*.
         Should raise an ``HTTPException`` with status 422 on validation errors.
@@ -42,7 +70,11 @@ class StorageService(ABC):
         """Delete the object identified by *key* (missing objects are ignored)."""
 
     @abstractmethod
-    def get_url(self, key: str) -> str:
+    def delete_many(self, keys: list[str]) -> None:
+        """Delete all given objects."""
+
+    @abstractmethod
+    def get_url(self, key: str, *, expires_in: int = 3600) -> str:
         """Return a public (or pre‑signed) URL for the stored object.
         For the local backend this is a relative path under ``/api/media``.
         """
