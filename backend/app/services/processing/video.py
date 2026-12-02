@@ -175,21 +175,23 @@ def _read_probe(data: dict[str, Any]) -> _Probe:
         raise InvalidMediaError("O arquivo não tem faixa de vídeo")
     audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
 
-    width = _positive_int(video_stream.get("width"))
-    height = _positive_int(video_stream.get("height"))
+    width = ffmpeg.positive_int(video_stream.get("width"))
+    height = ffmpeg.positive_int(video_stream.get("height"))
     if width is None or height is None:
         raise InvalidMediaError("Resolução do vídeo desconhecida")
     if _rotation(video_stream) % 180 == 90:
         width, height = height, width
 
     fmt = data.get("format") or {}
-    duration = _positive_float(fmt.get("duration")) or _positive_float(video_stream.get("duration"))
+    duration = ffmpeg.positive_float(fmt.get("duration")) or ffmpeg.positive_float(
+        video_stream.get("duration")
+    )
     if duration is None:
         raise InvalidMediaError("Duração do vídeo desconhecida")
 
     container = fmt.get("format_name") if isinstance(fmt.get("format_name"), str) else None
-    video_codec = _text(video_stream.get("codec_name"))
-    audio_codec = _text(audio_stream.get("codec_name")) if audio_stream else None
+    video_codec = ffmpeg.optional_text(video_stream.get("codec_name"))
+    audio_codec = ffmpeg.optional_text(audio_stream.get("codec_name")) if audio_stream else None
     properties = VideoProperties(
         duration_seconds=duration,
         width=width,
@@ -197,7 +199,7 @@ def _read_probe(data: dict[str, Any]) -> _Probe:
         fps=_frame_rate(video_stream.get("avg_frame_rate")),
         video_codec=video_codec,
         audio_codec=audio_codec,
-        bitrate=_positive_int(fmt.get("bit_rate")),
+        bitrate=ffmpeg.positive_int(fmt.get("bit_rate")),
         container=container,
     )
     compatible = (
@@ -206,7 +208,7 @@ def _read_probe(data: dict[str, Any]) -> _Probe:
         and video_stream.get("pix_fmt") == _BROWSER_PIXEL_FORMAT
         and (audio_stream is None or audio_codec in _BROWSER_AUDIO_CODECS)
     )
-    index = _positive_int(video_stream.get("index"))
+    index = ffmpeg.positive_int(video_stream.get("index"))
     return _Probe(properties, index or 0, compatible)
 
 
@@ -235,22 +237,7 @@ def _scaled(width: int, height: int, target: int) -> tuple[int, int]:
 
 
 def _make_thumbnail(source: Path, stream_index: int, thumbnail_path: Path) -> None:
-    ffmpeg.run(
-        [
-            *ffmpeg.input_args(source),
-            "-map",
-            f"0:{stream_index}",
-            "-frames:v",
-            "1",
-            "-vf",
-            f"scale='min({THUMBNAIL_MAX_WIDTH},iw)':-2",
-            "-q:v",
-            "3",
-            "-update",
-            "1",
-            str(thumbnail_path),
-        ]
-    )
+    ffmpeg.extract_frame(source, stream_index, thumbnail_path, max_width=THUMBNAIL_MAX_WIDTH)
 
 
 def _encode(source: Path, stream_index: int, targets: list[tuple[_PlannedVariant, Path]]) -> None:
@@ -288,20 +275,3 @@ def _int(value: Any) -> int:
         return round(float(value))
     except (TypeError, ValueError):
         return 0
-
-
-def _positive_int(value: Any) -> int | None:
-    number = _positive_float(value)
-    return int(number) if number is not None else None
-
-
-def _positive_float(value: Any) -> float | None:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if 0 < number < float("inf") else None
-
-
-def _text(value: Any) -> str | None:
-    return value.strip() or None if isinstance(value, str) else None

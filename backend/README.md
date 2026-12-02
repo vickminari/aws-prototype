@@ -50,8 +50,9 @@ Testes ficam em `tests/unit/` (funções e services) e `tests/integration/` (rot
 Nome: `test_<acao>_<cenario>_<resultado>`, ex.: `test_register_with_existing_email_returns_409`.
 Os testes não precisam de PostgreSQL: usam SQLite em memória, recriado a cada teste.
 
-Os testes de vídeo com FFmpeg de verdade (`tests/unit/test_video_processing.py`, marcador
-`ffmpeg`) geram os clipes na hora com `ffmpeg -f lavfi` e são **pulados** se `ffmpeg` e
+Os testes de vídeo e áudio com FFmpeg de verdade (`tests/unit/test_video_processing.py` e
+`tests/unit/test_audio_processing.py`, marcador `ffmpeg`) geram as mídias na hora com
+`ffmpeg -f lavfi` (`testsrc` e `sine`) e são **pulados** se `ffmpeg` e
 `ffprobe` não estiverem no PATH (o motivo aparece no resumo do `pytest`). O CI instala o FFmpeg.
 Para rodá-los localmente, instale o FFmpeg (Windows: `winget install Gyan.FFmpeg`;
 Debian/Ubuntu: `apt install ffmpeg`); `pytest -m ffmpeg` roda só eles.
@@ -250,6 +251,26 @@ Services puros em `services/processing/` (recebem caminhos e não acessam S3, fi
   | MP4 H.264 1080×1920 (vertical) | `1080p` = original, `720p.mp4` (720×1280), `480p.mp4` |
   | MP4 H.264 640×360 | `360p` = original |
   | MP4 H.264 3840×2160 | `1080p.mp4`, `720p.mp4`, `480p.mp4` (original só para download) |
+
+### Processamento de áudio (sprint 2, #74)
+
+`services/processing/audio.py`, também puro e usando os wrappers de `ffmpeg.py`:
+
+- `process_audio(original, saida)` devolve um `AudioResult` com `properties` (para
+  `audio_metadata`: `duration_seconds`, `bitrate`, `sample_rate`, `channels` e `codec`) e
+  `thumbnail_path`: a capa embutida (MP3/FLAC) como `thumb.jpg` de até 320 px de largura, ou
+  `None` se não houver capa ou se ela estiver ilegível (o áudio não falha por causa da capa).
+- O original é reproduzido como está, sem transcodificar. Sem faixa de áudio ou sem duração
+  conhecida → `InvalidMediaError` (`INVALID_MEDIA`).
+- Limitação conhecida: OGG/Vorbis não toca no Safari anterior ao 17 (macOS) e ao 17.4 (iOS);
+  MP3, WAV e FLAC tocam nos navegadores atuais.
+
+  | Original | Codec informado | Miniatura |
+  |---|---|---|
+  | MP3 (com ou sem capa) | `mp3` | `thumb.jpg` se tiver capa |
+  | WAV | `pcm_s16le` (ou outro PCM) | — |
+  | OGG | `vorbis` (ou `opus`) | — |
+  | FLAC (com ou sem capa) | `flac` | `thumb.jpg` se tiver capa |
 
 ### Migrações (Alembic)
 
