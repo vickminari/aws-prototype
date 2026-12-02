@@ -222,6 +222,17 @@ class FilePage(BaseModel):
     page_size: int
 
 
+class FileListQuery(BaseModel):
+    """Filtros, ordenação e paginação da listagem de arquivos."""
+
+    type: MediaType | None = None
+    q: str | None = Field(default=None, max_length=100)
+    tag: str | None = None
+    sort: Literal["recent", "name", "size"] = "recent"
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=24, ge=1, le=50)
+
+
 class FileUpdate(BaseModel):
     """Edição parcial: só os campos enviados mudam. `tags` substitui a lista inteira;
     `genre` é ignorado em imagens (regra do service)."""

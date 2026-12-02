@@ -105,7 +105,7 @@ def test_init_upload_reserves_quota_at_exact_boundary(
         csrf_client, filename="large.png", size_bytes=2 * MB, content_type="image/png"
     )
     accepted = _init_upload(
-        csrf_client, filename="fits.png", size_bytes=1 * MB, content_type="image/png"
+        csrf_client, filename="Canção.png", size_bytes=1 * MB, content_type="image/png"
     )
 
     assert too_large.status_code == 413
@@ -114,6 +114,7 @@ def test_init_upload_reserves_quota_at_exact_boundary(
     assert accepted.json()["upload"]["fields"]["key"]
     assert accepted.json()["expires_in"] > 0
     assert auth_user.storage_used_bytes == 100 * MB
+    assert _media_for(db_session, accepted.json()["file_id"]).search_text == "cancao.png"
 
 
 def test_init_upload_removes_abandoned_upload_and_releases_quota(

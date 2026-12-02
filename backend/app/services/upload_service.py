@@ -19,9 +19,11 @@ from app.core.exceptions import (
     UploadMissingError,
     UploadNotPendingError,
 )
+from app.core.text import build_file_search_text
 from app.models import ImageMetadata, MediaObject, User
 from app.schemas.file import FileDetail, UploadForm, UploadInit, UploadTicket, media_type_for
 from app.services import quota_service
+from app.services.file_service import file_summary
 from app.services.media_types import detect_media_type, validate_declared_format
 from app.services.processing.images import process_image
 from app.services.queue.memory import MemoryQueue
@@ -68,6 +70,7 @@ def init_upload(
         size_bytes=payload.size_bytes,
         storage_key=key,
         status="pending_upload",
+        search_text=build_file_search_text(payload.filename),
     )
     try:
         quota_service.reserve(
@@ -230,24 +233,8 @@ def _discard_invalid_upload(db: Session, storage: StorageService, media: MediaOb
 
 
 def _file_detail(media: MediaObject, storage: StorageService) -> FileDetail:
-    duration = (
-        media.video.duration_seconds
-        if media.video is not None
-        else media.audio.duration_seconds
-        if media.audio is not None
-        else None
-    )
     return FileDetail(
-        id=media.id,
-        name=media.name,
-        media_type=media.media_type,
-        mime_type=media.mime_type,
-        size_bytes=media.size_bytes,
-        status=media.status,
-        thumbnail_url=storage.get_url(media.thumbnail_key) if media.thumbnail_key else None,
-        duration_seconds=duration,
-        tags=[tag.name for tag in media.tags],
-        created_at=media.created_at,
+        **file_summary(media, storage).model_dump(),
         original_filename=media.original_filename,
         description=media.description,
         genre=media.genre,
