@@ -82,6 +82,7 @@ def test_patch_file_replaces_tags_and_reuses_only_owned_tags(
     assert tags["show"].id == owned_tag.id
     assert tags["música"].owner_id == auth_user.id
     assert [tag.id for tag in other_media.tags] == [foreign_tag.id]
+    assert media.search_text == "praia.jpg show musica"
 
     cleared = csrf_client.patch(f"/api/files/{media.id}", json={"tags": []})
 
@@ -89,6 +90,7 @@ def test_patch_file_replaces_tags_and_reuses_only_owned_tags(
     assert cleared.json()["tags"] == []
     db_session.expire_all()
     assert media.tags == []
+    assert media.search_text == "praia.jpg"
 
 
 @pytest.mark.parametrize(

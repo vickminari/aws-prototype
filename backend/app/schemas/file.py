@@ -235,7 +235,7 @@ class FileListQuery(BaseModel):
 
 class FileUpdate(BaseModel):
     """Edição parcial: só os campos enviados mudam. `tags` substitui a lista inteira;
-    `genre` é ignorado em imagens (regra do service)."""
+    `genre` só é permitido em áudio e vídeo."""
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -249,6 +249,13 @@ class FileUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     tags: list[str] | None = Field(default=None, max_length=MAX_TAGS)
     genre: str | None = Field(default=None, max_length=50)
+
+    @field_validator("name")
+    @classmethod
+    def _reject_null_name(cls, name: str | None) -> str:
+        if name is None:
+            raise ValueError("O nome não pode ser nulo")
+        return name
 
     @field_validator("tags")
     @classmethod

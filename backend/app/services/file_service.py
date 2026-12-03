@@ -1,14 +1,22 @@
-"""Consultas de mídia restritas ao dono do arquivo."""
+"""Consultas e edição de mídia restritas ao dono do arquivo."""
 
 from uuid import UUID
 
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.core.exceptions import NotFoundError
+from app.core.database import utcnow
+from app.core.exceptions import InvalidFileGenreError, NotFoundError
 from app.core.text import build_file_search_text, normalize_search_text
 from app.models import MediaObject, Tag, User
-from app.schemas.file import FileDetail, FileListQuery, FilePage, FileSummary, VariantRead
+from app.schemas.file import (
+    FileDetail,
+    FileListQuery,
+    FilePage,
+    FileSummary,
+    FileUpdate,
+    VariantRead,
+)
 from app.services.storage import StorageService
 
 FILE_ORDER = {
@@ -97,10 +105,15 @@ def file_summary(media: MediaObject, storage: StorageService) -> FileSummary:
     )
 
 
-def get_owned_file(db: Session, owner_id: UUID, file_id: UUID) -> MediaObject:
-    media = db.scalar(
-        select(MediaObject).where(MediaObject.id == file_id, MediaObject.owner_id == owner_id)
+def get_owned_file(
+    db: Session, owner_id: UUID, file_id: UUID, *, for_update: bool = False
+) -> MediaObject:
+    statement = select(MediaObject).where(
+        MediaObject.id == file_id, MediaObject.owner_id == owner_id
     )
+    if for_update:
+        statement = statement.with_for_update()
+    media = db.scalar(statement)
     if media is None:
         raise NotFoundError("Arquivo não encontrado")
     return media
@@ -108,6 +121,45 @@ def get_owned_file(db: Session, owner_id: UUID, file_id: UUID) -> MediaObject:
 
 def get_file(db: Session, storage: StorageService, user: User, file_id: UUID) -> FileDetail:
     return file_detail(get_owned_file(db, user.id, file_id), storage)
+
+
+def update_file(
+    db: Session, storage: StorageService, user: User, file_id: UUID, payload: FileUpdate
+) -> FileDetail:
+    updates = payload.model_dump(exclude_unset=True)
+    media = get_owned_file(db, user.id, file_id, for_update=bool(updates))
+    if media.media_type == "image" and "genre" in updates:
+        raise InvalidFileGenreError()
+    if not updates:
+        return file_detail(media, storage)
+
+    replaces_tags = "tags" in updates
+    if replaces_tags:
+        media.tags = _owned_tags(db, user.id, updates.pop("tags") or [])
+    for field, value in updates.items():
+        setattr(media, field, value)
+    if replaces_tags or "name" in updates or "description" in updates:
+        media.search_text = build_file_search_text(
+            media.name, media.description, (tag.name for tag in media.tags)
+        )
+    media.updated_at = utcnow()
+    db.flush()
+    detail = file_detail(media, storage)
+    db.commit()
+    return detail
+
+
+def _owned_tags(db: Session, owner_id: UUID, names: list[str]) -> list[Tag]:
+    if not names:
+        return []
+
+    # Serializa a criação de tags do mesmo dono, inclusive em edições de arquivos diferentes.
+    db.scalar(select(User.id).where(User.id == owner_id).with_for_update())
+    existing = {
+        tag.name: tag
+        for tag in db.scalars(select(Tag).where(Tag.owner_id == owner_id, Tag.name.in_(names)))
+    }
+    return [existing.get(name) or Tag(owner_id=owner_id, name=name) for name in names]
 
 
 def file_detail(media: MediaObject, storage: StorageService) -> FileDetail:

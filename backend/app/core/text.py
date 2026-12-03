@@ -13,4 +13,4 @@ def normalize_search_text(text: str) -> str:
 def build_file_search_text(
     name: str, description: str | None = None, tags: Iterable[str] = ()
 ) -> str:
-    return normalize_search_text(" ".join((name, description or "", *tags)))
+    return normalize_search_text(" ".join(part for part in (name, description, *tags) if part))

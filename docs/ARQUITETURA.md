@@ -799,7 +799,7 @@ Toda escrita (`POST`, `PUT`, `PATCH`, `DELETE`), inclusive cadastro e login, exi
 | POST | `/api/files/{id}/complete` | sim | — | `FileDetail` | 200 (imagem), 202 (áudio/vídeo), 401, 403, 404, 409, 422 |
 | GET | `/api/files` | sim | query `type`, `q`, `tag`, `sort`, `page`, `page_size` | `FilePage` **(planejado, #70)** | 200, 401, 422 |
 | GET | `/api/files/{id}` | sim | — | `FileDetail` **(planejado, #70)** | 200, 401, 404 |
-| PATCH | `/api/files/{id}` | sim | `FileUpdate` (parcial) | `FileDetail` **(planejado, #70)** | 200, 401, 403, 404, 422 |
+| PATCH | `/api/files/{id}` | sim | `FileUpdate` (parcial) | `FileDetail` | 200, 401, 403, 404, 422 |
 | DELETE | `/api/files/{id}` | sim | — | — **(planejado, #70)** | 204, 401, 403, 404 |
 | POST | `/api/files/_local-upload` | não (token assinado no formulário) | multipart: `fields` do ticket + `file` | — (só com `STORAGE_BACKEND=local`) | 204, 403, 413 |
 
@@ -814,7 +814,7 @@ Toda escrita (`POST`, `PUT`, `PATCH`, `DELETE`), inclusive cadastro e login, exi
 - `FileDetail`: `FileSummary` + `original_filename`, `description`, `genre`, `error_code`, `updated_at`, `processed_at`, `view_url` (inline), `download_url` (attachment, com o nome original), `image` \| `video` \| `audio` (metadados do tipo, os outros `null`), `variants` (lista de `VariantRead`), `default_variant` (rótulo da maior versão ≤ 1080 ou `null`).
 - `VariantRead`: `label`, `width`, `height`, `size_bytes`, `url`, `is_original`.
 - `FilePage`: `items` (lista de `FileSummary`), `total`, `page`, `page_size`.
-- `FileUpdate`: todos opcionais: `name` (1–255), `description` (≤ 2000), `tags` (≤ 10, cada uma 1–40 caracteres, normalizadas para minúsculas e sem repetição; substitui a lista inteira), `genre` (≤ 50; ignorado em imagens).
+- `FileUpdate`: todos opcionais: `name` (1–255, não aceita `null`), `description` (≤ 2000), `tags` (≤ 10, cada uma 1–40 caracteres, normalizadas para minúsculas e sem repetição; substitui a lista inteira, e `[]` ou `null` remove as associações), `genre` (≤ 50; em imagens, enviar o campo retorna 422 `INVALID_FILE_GENRE`).
 - `StorageUsageRead`: `used_bytes`, `quota_bytes`.
 
 ### 5.6 Autenticação e autorização

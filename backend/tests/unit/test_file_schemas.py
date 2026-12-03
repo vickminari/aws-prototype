@@ -103,6 +103,11 @@ def test_file_update_is_partial():
     assert FileUpdate().model_dump(exclude_unset=True) == {}
 
 
+def test_file_update_rejects_explicit_null_name():
+    with pytest.raises(ValidationError):
+        FileUpdate(name=None)
+
+
 def _summary_data() -> dict:
     return {
         "id": uuid4(),
