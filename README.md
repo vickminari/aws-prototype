@@ -142,6 +142,24 @@ Os testes do backend não precisam de PostgreSQL (SQLite em memória). Resultado
 
 O CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) roda os mesmos comandos em todo PR e em todo push na `main` e na `dev`, nos jobs **Backend** e **Frontend**. O backend foi feito com TDD: em cada funcionalidade, os commits `test(...)` vêm antes dos `feat(...)` ([§6](docs/ARQUITETURA.md#6-estratégia-de-testes-tdd-simplificado)).
 
+### Imagens Docker (GHCR)
+
+Cada push na `main` ou na `dev` também roda o workflow [`images.yml`](.github/workflows/images.yml), que publica três imagens públicas no GitHub Container Registry (ADR-025). Elas aparecem em **Packages**, na página do repositório:
+
+| Imagem | Origem |
+|---|---|
+| `ghcr.io/vickminari/aws-prototype-api` | `backend/Dockerfile`, target `api` |
+| `ghcr.io/vickminari/aws-prototype-worker` | `backend/Dockerfile`, target `worker` (API + FFmpeg) |
+| `ghcr.io/vickminari/aws-prototype-web` | `frontend/Dockerfile` |
+
+A tag é o **SHA completo do commit** (ex.: `ghcr.io/vickminari/aws-prototype-api:<sha>`); a tag `dev` ou `main` aponta para a última imagem da branch, só para consulta. O pull não precisa de login:
+
+```bash
+docker pull ghcr.io/vickminari/aws-prototype-api:$(git rev-parse origin/dev)
+```
+
+**Qual SHA está implantado:** é o valor do parâmetro `/proto2/prod/IMAGE_TAG`, que o deploy grava (#87): `aws ssm get-parameter --name /proto2/prod/IMAGE_TAG --query Parameter.Value --output text` no CloudShell. Para ver o commit: `git show <sha>`.
+
 ## Deploy na AWS
 
 A infraestrutura foi criada com os scripts AWS CLI de [`infra/scripts/`](infra/scripts/) (executados no CloudShell) ou pelo console, sempre documentada nos reports abaixo. A aplicação roda na EC2 com o [`docker-compose.prod.yml`](docker-compose.prod.yml): containers `web` (Nginx + React), `api` (FastAPI) e `certbot` (renovação do certificado).
