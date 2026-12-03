@@ -1,8 +1,8 @@
-"""Consultas e edição de mídia restritas ao dono do arquivo."""
+"""Operações de mídia restritas ao dono do arquivo."""
 
 from uuid import UUID
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, delete, func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.database import utcnow
@@ -17,6 +17,7 @@ from app.schemas.file import (
     FileUpdate,
     VariantRead,
 )
+from app.services import quota_service
 from app.services.storage import StorageService
 
 FILE_ORDER = {
@@ -160,6 +161,32 @@ def _owned_tags(db: Session, owner_id: UUID, names: list[str]) -> list[Tag]:
         for tag in db.scalars(select(Tag).where(Tag.owner_id == owner_id, Tag.name.in_(names)))
     }
     return [existing.get(name) or Tag(owner_id=owner_id, name=name) for name in names]
+
+
+def delete_file(db: Session, storage: StorageService, user: User, file_id: UUID) -> None:
+    """Remove o storage antes de confirmar a exclusão e a devolução da cota juntas."""
+    try:
+        media = get_owned_file(db, user.id, file_id, for_update=True)
+        keys = [media.storage_key]
+        if media.thumbnail_key:
+            keys.append(media.thumbnail_key)
+        keys.extend(variant.storage_key for variant in media.variants)
+        storage.delete_many(list(dict.fromkeys(keys)))
+
+        # O banco remove os derivados e associações por cascata. Só a requisição que
+        # removeu o registro pode devolver a cota, inclusive em bancos sem FOR UPDATE.
+        size_bytes = db.scalar(
+            delete(MediaObject)
+            .where(MediaObject.id == file_id, MediaObject.owner_id == user.id)
+            .returning(MediaObject.size_bytes)
+        )
+        if size_bytes is None:
+            raise NotFoundError("Arquivo não encontrado")
+        quota_service.release(db, user.id, size_bytes)
+        db.commit()
+    finally:
+        if db.in_transaction():
+            db.rollback()
 
 
 def file_detail(media: MediaObject, storage: StorageService) -> FileDetail:

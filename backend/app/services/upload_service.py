@@ -102,11 +102,14 @@ def cleanup_abandoned_uploads(
     cutoff = utcnow() - timedelta(minutes=settings.pending_upload_ttl_minutes)
     expired = list(
         db.scalars(
-            select(MediaObject).where(
+            select(MediaObject)
+            .where(
                 MediaObject.owner_id == user.id,
                 MediaObject.status == "pending_upload",
                 MediaObject.created_at < cutoff,
             )
+            .order_by(MediaObject.id)
+            .with_for_update()
         )
     )
     if not expired:
@@ -137,7 +140,7 @@ def complete_upload(
     A valid image is processed immediately; audio and video are marked queued and
     published to the memory queue after the database commit.
     """
-    media = get_owned_file(db, user.id, file_id)
+    media = get_owned_file(db, user.id, file_id, for_update=True)
     if media.status != "pending_upload":
         raise UploadNotPendingError()
 

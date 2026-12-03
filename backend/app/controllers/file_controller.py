@@ -1,4 +1,4 @@
-"""Media listing, details, editing and direct upload routes."""
+"""Media management and direct upload routes."""
 
 from typing import Annotated
 from uuid import UUID
@@ -33,7 +33,7 @@ from app.schemas.file import (
     UploadInit,
     UploadTicket,
 )
-from app.services.file_service import get_file, list_files, update_file
+from app.services.file_service import delete_file, get_file, list_files, update_file
 from app.services.queue.memory import MemoryQueue
 from app.services.storage import StorageService
 from app.services.upload_service import complete_upload, init_upload
@@ -98,6 +98,26 @@ def update_user_file(
     storage: StorageService = Depends(get_storage),
 ) -> FileDetail:
     return update_file(db, storage, current_user, file_id, payload)
+
+
+@router.delete(
+    "/{file_id}",
+    status_code=204,
+    summary="Exclui um arquivo do usuário e devolve sua cota",
+    responses={
+        401: UNAUTHENTICATED_RESPONSE,
+        403: CSRF_FAILURE_RESPONSE,
+        404: error_response("Arquivo não encontrado", NotFoundError),
+    },
+)
+def delete_user_file(
+    file_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    storage: StorageService = Depends(get_storage),
+) -> Response:
+    delete_file(db, storage, current_user, file_id)
+    return Response(status_code=204)
 
 
 @router.post(
