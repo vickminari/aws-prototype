@@ -26,6 +26,24 @@ export const ACCEPTED_CONTENT_TYPES = [
 
 export type AcceptedContentType = (typeof ACCEPTED_CONTENT_TYPES)[number]
 
+/** Extensões dos mesmos formatos, para o seletor de arquivos e a validação no cliente. */
+export const ACCEPTED_EXTENSIONS = [
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.gif',
+  '.svg',
+  '.webp',
+  '.mp3',
+  '.wav',
+  '.ogg',
+  '.flac',
+  '.mp4',
+  '.avi',
+  '.mov',
+  '.webm',
+] as const
+
 /** Início de um upload (`UploadInit`). */
 export interface UploadInit {
   filename: string
