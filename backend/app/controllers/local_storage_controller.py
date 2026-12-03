@@ -1,16 +1,63 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from sqlalchemy import update
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
-from starlette.responses import Response
+from starlette.responses import FileResponse, Response
 
 from app.core.config import Settings, get_settings
-from app.dependencies import get_db, get_storage
-from app.models import MediaObject
+from app.core.exceptions import NotFoundError
+from app.dependencies import get_current_user, get_db, get_storage
+from app.models import MediaObject, MediaVariant, User
 from app.services.storage import StorageService
 from app.services.storage.keys import original_upload_key
-from app.services.storage.local import verify_local_upload
+from app.services.storage.local import LocalStorageService, verify_local_upload
 
 router = APIRouter(prefix="/files", tags=["files"])
+read_router = APIRouter(prefix="/media", include_in_schema=False)
+
+
+@read_router.get("/{key:path}")
+@read_router.head("/{key:path}")
+def read_local_media(
+    key: str,
+    download: bool = False,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: StorageService = Depends(get_storage),
+) -> FileResponse:
+    if not isinstance(storage, LocalStorageService):
+        raise NotFoundError("Arquivo não encontrado")
+
+    filename = None
+    if key != current_user.profile_image_key:
+        media = db.execute(
+            select(MediaObject.storage_key, MediaObject.original_filename).where(
+                MediaObject.owner_id == current_user.id,
+                MediaObject.status != "pending_upload",
+                or_(
+                    MediaObject.storage_key == key,
+                    MediaObject.thumbnail_key == key,
+                    MediaObject.variants.any(MediaVariant.storage_key == key),
+                ),
+            )
+        ).one_or_none()
+        if media is None:
+            raise NotFoundError("Arquivo não encontrado")
+        if key == media.storage_key:
+            filename = media.original_filename
+
+    path = storage.path_for_read(key)
+    if path is None:
+        raise NotFoundError("Arquivo não encontrado")
+
+    return FileResponse(
+        path,
+        filename=(filename or path.name) if download else None,
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Security-Policy": "sandbox",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.post(
