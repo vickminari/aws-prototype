@@ -1,4 +1,4 @@
-"""Media listing and direct upload routes."""
+"""Media listing, detail and direct upload routes."""
 
 from typing import Annotated
 from uuid import UUID
@@ -19,7 +19,7 @@ from app.dependencies import get_current_user, get_db, get_queue, get_storage
 from app.models import User
 from app.schemas.error import CSRF_FAILURE_RESPONSE, UNAUTHENTICATED_RESPONSE, error_response
 from app.schemas.file import FileDetail, FileListQuery, FilePage, UploadInit, UploadTicket
-from app.services.file_service import list_files
+from app.services.file_service import get_file, list_files
 from app.services.queue.memory import MemoryQueue
 from app.services.storage import StorageService
 from app.services.upload_service import complete_upload, init_upload
@@ -40,6 +40,24 @@ def list_user_files(
     storage: StorageService = Depends(get_storage),
 ) -> FilePage:
     return list_files(db, storage, current_user, query)
+
+
+@router.get(
+    "/{file_id}",
+    response_model=FileDetail,
+    summary="Retorna os detalhes de um arquivo do usuário",
+    responses={
+        401: UNAUTHENTICATED_RESPONSE,
+        404: error_response("Arquivo não encontrado", NotFoundError),
+    },
+)
+def get_user_file(
+    file_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    storage: StorageService = Depends(get_storage),
+) -> FileDetail:
+    return get_file(db, storage, current_user, file_id)
 
 
 @router.post(

@@ -14,7 +14,6 @@ from app.core.database import utcnow
 from app.core.exceptions import (
     FileTooLargeError,
     InvalidMediaError,
-    NotFoundError,
     UnsupportedFileError,
     UploadMissingError,
     UploadNotPendingError,
@@ -23,7 +22,7 @@ from app.core.text import build_file_search_text
 from app.models import ImageMetadata, MediaObject, User
 from app.schemas.file import FileDetail, UploadForm, UploadInit, UploadTicket, media_type_for
 from app.services import quota_service
-from app.services.file_service import file_summary
+from app.services.file_service import file_detail, get_owned_file
 from app.services.media_types import detect_media_type, validate_declared_format
 from app.services.processing.images import process_image
 from app.services.queue.memory import MemoryQueue
@@ -138,14 +137,7 @@ def complete_upload(
     A valid image is processed immediately; audio and video are marked queued and
     published to the memory queue after the database commit.
     """
-    media = db.scalar(
-        select(MediaObject).where(
-            MediaObject.id == file_id,
-            MediaObject.owner_id == user.id,
-        )
-    )
-    if media is None:
-        raise NotFoundError("Arquivo não encontrado")
+    media = get_owned_file(db, user.id, file_id)
     if media.status != "pending_upload":
         raise UploadNotPendingError()
 
@@ -170,7 +162,7 @@ def complete_upload(
     if detected.media_type == "image":
         _process_uploaded_image(db, storage, media)
         db.commit()
-        return UploadCompletion(status_code=200, file=_file_detail(media, storage))
+        return UploadCompletion(status_code=200, file=file_detail(media, storage))
 
     media.status = "queued"
     db.commit()
@@ -181,7 +173,7 @@ def complete_upload(
             "requested_at": utcnow().isoformat(),
         }
     )
-    return UploadCompletion(status_code=202, file=_file_detail(media, storage))
+    return UploadCompletion(status_code=202, file=file_detail(media, storage))
 
 
 def _process_uploaded_image(db: Session, storage: StorageService, media: MediaObject) -> None:
@@ -230,22 +222,3 @@ def _discard_invalid_upload(db: Session, storage: StorageService, media: MediaOb
     quota_service.release(db, media.owner_id, media.size_bytes)
     db.delete(media)
     db.commit()
-
-
-def _file_detail(media: MediaObject, storage: StorageService) -> FileDetail:
-    return FileDetail(
-        **file_summary(media, storage).model_dump(),
-        original_filename=media.original_filename,
-        description=media.description,
-        genre=media.genre,
-        error_code=media.error_code,
-        updated_at=media.updated_at,
-        processed_at=media.processed_at,
-        view_url=storage.get_url(media.storage_key),
-        download_url=storage.get_url(media.storage_key, download_name=media.original_filename),
-        image=media.image,
-        video=media.video,
-        audio=media.audio,
-        variants=[],
-        default_variant=None,
-    )

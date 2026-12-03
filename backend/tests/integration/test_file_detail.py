@@ -120,6 +120,21 @@ def test_get_audio_file_without_thumbnail_or_variants(
     assert data["default_variant"] is None
 
 
+def test_get_pending_upload_does_not_sign_read_urls(
+    client, auth_user, media_factory, detail_storage
+):
+    media = media_factory(auth_user, status="pending_upload")
+
+    response = client.get(f"/api/files/{media.id}")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "pending_upload"
+    assert data["view_url"] is None
+    assert data["download_url"] is None
+    detail_storage.get_url.assert_not_called()
+
+
 def test_get_file_hides_another_users_file(client, auth_user, media_factory, detail_storage):
     other_file = media_factory(status="ready")
 
