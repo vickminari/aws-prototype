@@ -1106,15 +1106,16 @@ frontend/src/
 │   └── PageLoader.tsx
 ├── contexts/
 │   ├── AuthContext.tsx
+│   ├── StorageUsageContext.tsx # (sprint 2, #66) busca o uso da cota; montado no DashboardLayout
 │   └── UploadContext.tsx      # (sprint 2, #76) fila de envios exibida no painel "Enviando N itens"
 ├── hooks/
 │   ├── useAuth.ts, useTheme.ts
 │   ├── useFiles.ts            # (sprint 2, #75) lista + polling enquanto houver item em processamento
-│   └── useStorageUsage.ts     # (sprint 2, #66)
+│   └── useStorageUsage.ts     # (sprint 2, #66) uso da cota + refresh() para upload e exclusão
 ├── services/
 │   ├── api.ts                 # axios da API + interceptors (CSRF, 401, 403 CSRF_INVALID)
 │   ├── authService.ts, userService.ts
-│   └── mediaService.ts        # (sprint 2, #66) arquivos, uso da cota e s3Upload (axios separado)
+│   └── mediaService.ts        # (sprint 2, #66) arquivos, uso da cota e uploadToS3 (axios separado)
 ├── schemas/                   # Zod; fileSchemas.ts (sprint 2, #77)
 ├── types/
 │   ├── user.ts
@@ -1123,6 +1124,7 @@ frontend/src/
 └── utils/
     ├── apiError.ts, formatDate.ts
     ├── formatBytes.ts         # (sprint 2, #66)
+    ├── mediaType.ts           # (sprint 2, #66) rótulos dos tipos e leitura do ?type=
     └── formatDuration.ts      # (sprint 2, #75)
 ```
 
@@ -1138,7 +1140,7 @@ frontend/src/
 | `/` | — | redireciona para `/dashboard` ou `/login` |
 | `*` | — | 404 |
 
-**Layout (planejado, #66):** marca "SGM"; botão **Novo** (abre o seletor de arquivos); sidebar com **Meu Drive**, **Imagens**, **Áudios**, **Vídeos** e, separados, **Meu perfil**, **Alterar senha**, **Sair**; barra de uso da cota no rodapé da sidebar; campo de busca na topbar (atualiza `?q=`). No celular, a sidebar vira menu por botão, como na sprint 1.
+**Layout (#66):** marca "SGM"; botão **Novo** (abre o seletor de arquivos); sidebar com **Meu Drive**, **Imagens**, **Áudios**, **Vídeos** e, separados, **Meu perfil**, **Alterar senha**, **Sair**; barra de uso da cota no rodapé da sidebar; campo de busca na topbar (atualiza `?q=`). No celular, a sidebar vira menu por botão, como na sprint 1.
 
 ### 7.4 Fluxo de autenticação no cliente
 
@@ -1178,17 +1180,18 @@ Continua proibido usar `dangerouslySetInnerHTML`. O único dado em `localStorage
 Os 10 arquivos da sprint 1 continuam no CI (`ProtectedRoute`, `LoginPage`, `RegisterPage`, `router`, `DashboardLayout`, `ProfilePage`, `ChangePasswordPage`, `ThemeToggle`, `formatDate` e a página inicial, que dá lugar ao `DrivePage`). Na sprint 2, com os services mockados por `vi.mock` (planejado):
 
 - `DrivePage.test.tsx` (#75): renderiza cards, filtra por tipo pela URL, mostra vazio e erro, faz polling só enquanto há item em processamento.
-- `UploadPanel.test.tsx` e `mediaService.test.ts` (#76): recusa tipo e tamanho inválidos; mostra progresso; trata `QUOTA_EXCEEDED`; o `s3Upload` **não** envia `X-CSRF-Token` nem cookies.
+- `mediaService.test.ts` (#66): o `uploadToS3` **não** envia `X-CSRF-Token` nem cookies, manda o arquivo por último e informa o progresso.
+- `UploadPanel.test.tsx` (#76): recusa tipo e tamanho inválidos; mostra progresso; trata `QUOTA_EXCEEDED`.
 - `FileViewPage.test.tsx` (#77): propriedades por tipo, edição de tags, confirmação antes de excluir.
 - `VideoPlayer.test.tsx` (#78): abre na `default_variant`; ao trocar a qualidade mantém a posição.
-- `DashboardLayout.test.tsx` (#66): itens do Drive e barra de cota.
+- `DashboardLayout.test.tsx` (#66): itens do Drive, filtro ativo pela query, busca e barra de cota.
 
-### 7.8 Upload direto ao S3 no cliente (planejado, #66 e #76)
+### 7.8 Upload direto ao S3 no cliente (serviço na #66; telas planejadas na #76)
 
 1. Usuário escolhe arquivos pelo botão **Novo** ou arrasta para a área do Drive (`UploadDropzone`).
 2. Validação local (tipo, tamanho, cota livre vinda de `/api/users/me/storage`). Arquivo recusado aparece no painel com o motivo.
-3. `mediaService.startUpload` → `POST /api/files/uploads` (instância `api`, com CSRF).
-4. `mediaService.s3Upload(ticket, file, onProgress)`: **instância axios separada**, criada sem interceptors e com `withCredentials: false`. Monta um `FormData` com todos os `fields` do ticket na ordem recebida e o arquivo por **último** (exigência do POST do S3), e acompanha `onUploadProgress`. Em dev, a mesma função envia para `/api/files/_local-upload`.
+3. `mediaService.initUpload` → `POST /api/files/uploads` (instância `api`, com CSRF).
+4. `mediaService.uploadToS3(ticket, file, onProgress)`: **instância axios separada**, criada sem interceptors e com `withCredentials: false`. Monta um `FormData` com todos os `fields` do ticket na ordem recebida e o arquivo por **último** (exigência do POST do S3), e acompanha `onUploadProgress`. Em dev, a mesma função envia para `/api/files/_local-upload`.
 5. `mediaService.completeUpload` → `POST /api/files/{id}/complete` (instância `api`). 200 = pronto (imagem); 202 = em processamento (áudio/vídeo).
 6. O painel "Enviando N itens" (`UploadPanel`, como no Drive) mostra o progresso de cada arquivo, permite fechar e atualiza a lista e a barra de cota ao final.
 7. Erros: 413 `QUOTA_EXCEEDED` (mensagem com o espaço livre), 422 `UNSUPPORTED_FILE`/`FILE_TOO_LARGE`, 403 do S3 (formulário expirado ou tamanho fora do permitido → "tente de novo").
