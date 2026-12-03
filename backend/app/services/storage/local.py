@@ -74,6 +74,9 @@ class LocalStorageService(StorageService):
         content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         return ObjectInfo(path.stat().st_size, content_type)
 
+    def copy(self, source_key: str, destination_key: str) -> None:
+        self.download_to(source_key, self._path_for(destination_key))
+
     def read_range(self, key: str, start: int, end: int) -> bytes:
         self._validate_range(start, end)
         with self._path_for(key).open("rb") as file:
@@ -110,8 +113,12 @@ class LocalStorageService(StorageService):
             self.delete(key)
 
     def get_url(self, key: str, *, download_name: str | None = None, expires_in: int = 3600) -> str:
-        del download_name, expires_in
-        return f"/api/media/{quote(key, safe='/')}"
+        url = f"/api/media/{quote(key, safe='/')}"
+        return f"{url}?download=1" if download_name is not None else url
+
+    def path_for_read(self, key: str) -> Path | None:
+        path = self._path_for(key)
+        return path if path.is_file() else None
 
     def _path_for(self, key: str) -> Path:
         relative = PurePosixPath(key)

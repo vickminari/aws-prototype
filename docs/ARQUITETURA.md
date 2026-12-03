@@ -794,13 +794,13 @@ Toda escrita (`POST`, `PUT`, `PATCH`, `DELETE`), inclusive cadastro e login, exi
 | PUT | `/api/users/me/password` | sim | `PasswordChange` | — | 204, 400, 401, 403, 422 |
 | POST | `/api/users/me/avatar` | sim | multipart `file` | `UserProfileRead` | 200, 401, 403, 422 |
 | DELETE | `/api/users/me/avatar` | sim | — | `UserProfileRead` | 200, 401, 403 |
-| GET | `/api/users/me/storage` | sim | — | `StorageUsageRead` **(planejado, #70)** | 200, 401 |
+| GET | `/api/users/me/storage` | sim | — | `StorageUsageRead` | 200, 401 |
 | POST | `/api/files/uploads` | sim | `UploadInit` (JSON) | `UploadTicket` | 201, 401, 403, 413, 422 |
 | POST | `/api/files/{id}/complete` | sim | — | `FileDetail` | 200 (imagem), 202 (áudio/vídeo), 401, 403, 404, 409, 422 |
-| GET | `/api/files` | sim | query `type`, `q`, `tag`, `sort`, `page`, `page_size` | `FilePage` **(planejado, #70)** | 200, 401, 422 |
-| GET | `/api/files/{id}` | sim | — | `FileDetail` **(planejado, #70)** | 200, 401, 404 |
-| PATCH | `/api/files/{id}` | sim | `FileUpdate` (parcial) | `FileDetail` **(planejado, #70)** | 200, 401, 403, 404, 422 |
-| DELETE | `/api/files/{id}` | sim | — | — **(planejado, #70)** | 204, 401, 403, 404 |
+| GET | `/api/files` | sim | query `type`, `q`, `tag`, `sort`, `page`, `page_size` | `FilePage` | 200, 401, 422 |
+| GET | `/api/files/{id}` | sim | — | `FileDetail` | 200, 401, 404 |
+| PATCH | `/api/files/{id}` | sim | `FileUpdate` (parcial) | `FileDetail` | 200, 401, 403, 404, 422 |
+| DELETE | `/api/files/{id}` | sim | — | — | 204, 401, 403, 404 |
 | POST | `/api/files/_local-upload` | não (token assinado no formulário) | multipart: `fields` do ticket + `file` | — (só com `STORAGE_BACKEND=local`) | 204, 403, 413 |
 
 **Parâmetros de `GET /api/files`:** `type` (`image` \| `audio` \| `video`; omitido = todos), `q` (até 100 caracteres; procurado no `search_text`, sem acento e sem diferenciar maiúsculas), `tag` (nome exato), `sort` (`recent` padrão, `name`, `size`), `page` (≥ 1, padrão 1), `page_size` (1 a 50, padrão 24). Arquivos `pending_upload` não aparecem.
@@ -814,7 +814,7 @@ Toda escrita (`POST`, `PUT`, `PATCH`, `DELETE`), inclusive cadastro e login, exi
 - `FileDetail`: `FileSummary` + `original_filename`, `description`, `genre`, `error_code`, `updated_at`, `processed_at`, `view_url` (inline), `download_url` (attachment, com o nome original), `image` \| `video` \| `audio` (metadados do tipo, os outros `null`), `variants` (lista de `VariantRead`), `default_variant` (rótulo da maior versão ≤ 1080 ou `null`).
 - `VariantRead`: `label`, `width`, `height`, `size_bytes`, `url`, `is_original`.
 - `FilePage`: `items` (lista de `FileSummary`), `total`, `page`, `page_size`.
-- `FileUpdate`: todos opcionais: `name` (1–255), `description` (≤ 2000), `tags` (≤ 10, cada uma 1–40 caracteres, normalizadas para minúsculas e sem repetição; substitui a lista inteira), `genre` (≤ 50; ignorado em imagens).
+- `FileUpdate`: todos opcionais: `name` (1–255, não aceita `null`), `description` (≤ 2000), `tags` (≤ 10, cada uma 1–40 caracteres, normalizadas para minúsculas e sem repetição; substitui a lista inteira, e `[]` ou `null` remove as associações), `genre` (≤ 50; em imagens, enviar o campo retorna 422 `INVALID_FILE_GENRE`).
 - `StorageUsageRead`: `used_bytes`, `quota_bytes`.
 
 ### 5.6 Autenticação e autorização
@@ -827,7 +827,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 - **CSRF:** double-submit assinado (HMAC-SHA256, segredo `CSRF_SECRET`), vinculado à pré-sessão ou ao `jti`. `require_csrf` é dependência global: valida `Origin` (ou `Referer`) contra `CSRF_TRUSTED_ORIGINS` e o header `X-CSRF-Token`. Na sprint 2, `CSRF_TRUSTED_ORIGINS=https://<dist>.cloudfront.net`; a CloudFront encaminha `Cookie`, `Origin` e `X-CSRF-Token` à origem (política `AllViewerExceptHostHeader`, seção 8.16). A rota `/api/files/_local-upload` (só dev) fica fora do `require_csrf`.
 - **`get_current_user`:** lê o cookie, decodifica o JWT, rejeita token expirado, revogado ou de usuário inexistente/inativo → 401.
 - **Logout:** insere o `jti` em `revoked_tokens` e remove os cookies. Como a tabela está no RDS, a revogação vale em todas as instâncias do ASG.
-- **Autorização dos arquivos (planejado, #70):** toda consulta a `media_objects` filtra por `owner_id = current_user.id`. Um `file_id` de outro usuário responde **404 `NOT_FOUND`**, igual a um inexistente, para não revelar que ele existe (ADR-029). As URLs pré-assinadas são geradas só depois dessa checagem.
+- **Autorização dos arquivos (#70):** as rotas de arquivos filtram por `owner_id = current_user.id`. Um `file_id` de outro usuário responde **404 `NOT_FOUND`**, igual a um inexistente, para não revelar que ele existe (ADR-029). As URLs pré-assinadas são geradas só depois dessa checagem.
 - **Mensagens de erro de login** genéricas, sem revelar se o usuário existe.
 
 ### 5.7 Armazenamento (storage v2, #67 e uploads #69)
@@ -855,7 +855,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 | Versões de vídeo | `users/{uid}/videos/{file_id}/1080p.mp4`, `720p.mp4`, `480p.mp4` |
 | Imagem de perfil | `users/{uid}/profile/{uuid}.{ext}` (as antigas, copiadas na #79, mantêm a chave `avatars/{uid}/...`) |
 
-- **`LocalStorageService` (dev/testes):** grava em `backend/media/`, serve leituras em `/api/media` e emula o POST pré-assinado. O `create_upload` devolve `url = /api/files/_local-upload` e, nos `fields`, a chave, o tipo, o tamanho máximo e a expiração **assinados com HMAC** (segredo derivado de `CSRF_SECRET`). A rota confere a assinatura, a expiração e o tamanho e grava o arquivo. Assim o frontend usa exatamente o mesmo fluxo em dev e em produção, na mesma origem e sem CORS.
+- **`LocalStorageService` (dev/testes):** grava em `backend/media/`. Em `/api/media`, a sessão e o vínculo do objeto com o usuário são conferidos antes de entregar a mídia ou a foto de perfil. O download usa o nome original registrado no banco. O `create_upload` devolve `url = /api/files/_local-upload` e, nos `fields`, a chave temporária, o tipo, o tamanho máximo e a expiração **assinados com HMAC** (segredo derivado de `CSRF_SECRET`). A rota só grava após conferir a assinatura, a expiração, o tamanho e a existência de uma reserva pendente.
 - **`S3StorageService` (produção):** `boto3` com as credenciais da role da instância. O presign é feito com as credenciais temporárias da role, por isso a role do app precisa de `s3:PutObject` no prefixo (seção 8.13).
 - **Avatar:** mesmas regras da sprint 1 (JPEG, PNG ou WebP, magic bytes, até 2 MB, a anterior é apagada), agora gravado em `users/{uid}/profile/`. Não conta na cota.
 - **Testes:** `S3StorageService` com `moto` (POST pré-assinado, HEAD, leitura parcial, `delete_many`, URLs), lacuna que ficou aberta na sprint 1.
@@ -1424,7 +1424,7 @@ Criados por Pedro Emanuel na #21 ([report 05](aws/report_05_ssm_parameters.md)),
 | Criptografia | SSE-S3 (padrão) |
 | Versionamento | desligado |
 | Prefixos | `users/{uid}/{profile,images,audios,videos}/...` (seção 5.7) e `avatars/` (cópia da sprint 1) |
-| Lifecycle | `AbortIncompleteMultipartUpload` após 1 dia |
+| Lifecycle | [`media-bucket-lifecycle.json`](../infra/policies/media-bucket-lifecycle.json): cancela multipart incompleto e expira objetos de `users/_pending/` após 1 dia |
 | Acesso | só pelas roles `proto2-app-role` e `proto2-worker-role`; navegador lê e envia por URLs/formulários pré-assinados |
 | CORS | necessário, porque o navegador envia o arquivo direto ao bucket (ADR-022) |
 
@@ -1441,6 +1441,8 @@ Criados por Pedro Emanuel na #21 ([report 05](aws/report_05_ssm_parameters.md)),
 ```
 
 A origem da CloudFront só existe depois da #84; o CORS é criado com `localhost` e atualizado em seguida (registrado no report 10). Cópia dos avatares: `aws s3 sync s3://proto1-avatars-grupob31641132/avatars/ s3://proto2-media-grupob31641132/avatars/`.
+
+Aplique as regras de lifecycle no provisionamento da #79, antes de servir o upload direto. O formulário escreve em `users/_pending/`, e o `complete` copia e valida o objeto na chave definitiva. Se um POST em andamento terminar depois de o usuário confirmar a exclusão, a gravação fica restrita ao prefixo temporário e expira pelo lifecycle. Em ambientes que já emitiram formulários para a chave definitiva, drene esses uploads antes da troca de versão.
 
 ### 8.12 Fila SQS (planejado, #80)
 

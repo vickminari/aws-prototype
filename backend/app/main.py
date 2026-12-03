@@ -1,13 +1,11 @@
 """Ponto de entrada da API: cria o app, registra routers e handlers de erro."""
 
 import logging
-from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 
 from app.controllers import (
     auth_controller,
@@ -24,6 +22,7 @@ from app.core.exceptions import (
     FileTooLargeError,
     InvalidCredentialsError,
     InvalidCsrfTokenError,
+    InvalidFileGenreError,
     InvalidImageError,
     InvalidMediaError,
     InvalidPasswordError,
@@ -56,6 +55,7 @@ DOMAIN_ERROR_STATUS: dict[type[DomainError], int] = {
     WrongPasswordError: 400,
     InvalidPasswordError: 422,
     InvalidImageError: 422,
+    InvalidFileGenreError: 422,
     NotFoundError: 404,
     DatabaseUnavailableError: 503,
     QuotaExceededError: 413,
@@ -172,12 +172,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     queue = create_queue(settings)
     if settings.storage_backend == "local":
         app.include_router(local_storage_controller.router, prefix=API_PREFIX)
+        app.include_router(local_storage_controller.read_router, prefix=API_PREFIX)
     app.dependency_overrides[get_queue] = lambda: queue
     app.dependency_overrides[get_storage] = lambda: storage
-    if settings.storage_backend == "local":
-        media_root = Path(__file__).resolve().parents[1] / "media"
-        media_root.mkdir(parents=True, exist_ok=True)
-        app.mount(f"{API_PREFIX}/media", StaticFiles(directory=media_root), name="media")
     return app
 
 

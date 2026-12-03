@@ -88,6 +88,13 @@ class NotFoundError(DomainError):
     message = "Recurso não encontrado"
 
 
+class InvalidFileGenreError(DomainError):
+    """Gênero só pode ser informado para arquivos de áudio e vídeo."""
+
+    code = "INVALID_FILE_GENRE"
+    message = "Gênero só é permitido em arquivos de áudio e vídeo"
+
+
 class DatabaseUnavailableError(DomainError):
     """O banco de dados não respondeu (usado pelo health check)."""
 

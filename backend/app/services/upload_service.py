@@ -1,5 +1,6 @@
 """Three-step media upload workflow (ARQ §5.5, ADR-022 and ADR-024)."""
 
+import logging
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -14,20 +15,23 @@ from app.core.database import utcnow
 from app.core.exceptions import (
     FileTooLargeError,
     InvalidMediaError,
-    NotFoundError,
     UnsupportedFileError,
     UploadMissingError,
     UploadNotPendingError,
 )
+from app.core.text import build_file_search_text
 from app.models import ImageMetadata, MediaObject, User
 from app.schemas.file import FileDetail, UploadForm, UploadInit, UploadTicket, media_type_for
 from app.services import quota_service
+from app.services.file_service import file_detail, get_owned_file
 from app.services.media_types import detect_media_type, validate_declared_format
 from app.services.processing.images import process_image
 from app.services.queue.memory import MemoryQueue
 from app.services.storage import StorageService
+from app.services.storage.keys import staging_upload_key
 
 DIRECTORY_FOR_MEDIA_TYPE = {"image": "images", "audio": "audios", "video": "videos"}
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -68,6 +72,7 @@ def init_upload(
         size_bytes=payload.size_bytes,
         storage_key=key,
         status="pending_upload",
+        search_text=build_file_search_text(payload.filename),
     )
     try:
         quota_service.reserve(
@@ -76,7 +81,7 @@ def init_upload(
         db.add(media)
         db.flush()
         upload = storage.create_upload(
-            key,
+            staging_upload_key(key),
             payload.content_type,
             payload.size_bytes,
             expires_in=settings.upload_url_expire_seconds,
@@ -100,11 +105,14 @@ def cleanup_abandoned_uploads(
     cutoff = utcnow() - timedelta(minutes=settings.pending_upload_ttl_minutes)
     expired = list(
         db.scalars(
-            select(MediaObject).where(
+            select(MediaObject)
+            .where(
                 MediaObject.owner_id == user.id,
                 MediaObject.status == "pending_upload",
                 MediaObject.created_at < cutoff,
             )
+            .order_by(MediaObject.id)
+            .with_for_update()
         )
     )
     if not expired:
@@ -112,7 +120,7 @@ def cleanup_abandoned_uploads(
 
     try:
         for media in expired:
-            storage.delete(media.storage_key)
+            storage.delete_many([media.storage_key, staging_upload_key(media.storage_key)])
             quota_service.release(db, user.id, media.size_bytes)
             db.delete(media)
         db.commit()
@@ -135,19 +143,21 @@ def complete_upload(
     A valid image is processed immediately; audio and video are marked queued and
     published to the memory queue after the database commit.
     """
-    media = db.scalar(
-        select(MediaObject).where(
-            MediaObject.id == file_id,
-            MediaObject.owner_id == user.id,
-        )
-    )
-    if media is None:
-        raise NotFoundError("Arquivo não encontrado")
+    media = get_owned_file(db, user.id, file_id, for_update=True)
     if media.status != "pending_upload":
         raise UploadNotPendingError()
 
+    staging_key = staging_upload_key(media.storage_key)
+    staged = storage.head(staging_key)
+    if staged is not None:
+        if not 0 < staged.size_bytes <= media.size_bytes:
+            raise UploadMissingError()
+        storage.copy(staging_key, media.storage_key)
+
+    # O original pode existir sem a cópia temporária em uploads iniciados pela versão anterior.
+    # Valide a cópia definitiva, pois outro POST pode ter substituído a temporária.
     object_info = storage.head(media.storage_key)
-    if object_info is None or object_info.size_bytes > media.size_bytes:
+    if object_info is None or not 0 < object_info.size_bytes <= media.size_bytes:
         raise UploadMissingError()
 
     content_prefix = storage.read_range(media.storage_key, 0, 63)
@@ -167,10 +177,14 @@ def complete_upload(
     if detected.media_type == "image":
         _process_uploaded_image(db, storage, media)
         db.commit()
-        return UploadCompletion(status_code=200, file=_file_detail(media, storage))
+        if staged is not None:
+            _cleanup_completed_staging(storage, staging_key)
+        return UploadCompletion(status_code=200, file=file_detail(media, storage))
 
     media.status = "queued"
     db.commit()
+    if staged is not None:
+        _cleanup_completed_staging(storage, staging_key)
     queue.publish(
         {
             "file_id": str(media.id),
@@ -178,7 +192,7 @@ def complete_upload(
             "requested_at": utcnow().isoformat(),
         }
     )
-    return UploadCompletion(status_code=202, file=_file_detail(media, storage))
+    return UploadCompletion(status_code=202, file=file_detail(media, storage))
 
 
 def _process_uploaded_image(db: Session, storage: StorageService, media: MediaObject) -> None:
@@ -221,44 +235,18 @@ def _process_uploaded_image(db: Session, storage: StorageService, media: MediaOb
 
 
 def _discard_invalid_upload(db: Session, storage: StorageService, media: MediaObject) -> None:
-    storage.delete(media.storage_key)
+    keys = [media.storage_key, staging_upload_key(media.storage_key)]
     if media.thumbnail_key:
-        storage.delete(media.thumbnail_key)
+        keys.append(media.thumbnail_key)
+    storage.delete_many(keys)
     quota_service.release(db, media.owner_id, media.size_bytes)
     db.delete(media)
     db.commit()
 
 
-def _file_detail(media: MediaObject, storage: StorageService) -> FileDetail:
-    duration = (
-        media.video.duration_seconds
-        if media.video is not None
-        else media.audio.duration_seconds
-        if media.audio is not None
-        else None
-    )
-    return FileDetail(
-        id=media.id,
-        name=media.name,
-        media_type=media.media_type,
-        mime_type=media.mime_type,
-        size_bytes=media.size_bytes,
-        status=media.status,
-        thumbnail_url=storage.get_url(media.thumbnail_key) if media.thumbnail_key else None,
-        duration_seconds=duration,
-        tags=[tag.name for tag in media.tags],
-        created_at=media.created_at,
-        original_filename=media.original_filename,
-        description=media.description,
-        genre=media.genre,
-        error_code=media.error_code,
-        updated_at=media.updated_at,
-        processed_at=media.processed_at,
-        view_url=storage.get_url(media.storage_key),
-        download_url=storage.get_url(media.storage_key, download_name=media.original_filename),
-        image=media.image,
-        video=media.video,
-        audio=media.audio,
-        variants=[],
-        default_variant=None,
-    )
+def _cleanup_completed_staging(storage: StorageService, key: str) -> None:
+    try:
+        storage.delete(key)
+    except Exception:
+        # A conclusão já foi gravada. No S3, o lifecycle também expira a cópia temporária.
+        logger.exception("Falha ao remover a cópia temporária de um upload concluído")
