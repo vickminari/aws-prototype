@@ -1,7 +1,8 @@
 import { Navigate, createBrowserRouter, type RouteObject } from 'react-router'
 import { DashboardLayout } from '../layouts/DashboardLayout.tsx'
 import { ChangePasswordPage } from '../pages/ChangePasswordPage.tsx'
-import { DashboardHomePage } from '../pages/DashboardHomePage.tsx'
+import { DrivePage } from '../pages/DrivePage.tsx'
+import { FileViewPage } from '../pages/FileViewPage.tsx'
 import { LoginPage } from '../pages/LoginPage.tsx'
 import { NotFoundPage } from '../pages/NotFoundPage.tsx'
 import { ProfilePage } from '../pages/ProfilePage.tsx'
@@ -29,7 +30,8 @@ export const routes: RouteObject[] = [
       {
         element: <DashboardLayout />,
         children: [
-          { path: '/dashboard', element: <DashboardHomePage /> },
+          { path: '/dashboard', element: <DrivePage /> },
+          { path: '/dashboard/files/:id', element: <FileViewPage /> },
           { path: '/dashboard/profile', element: <ProfilePage /> },
           { path: '/dashboard/password', element: <ChangePasswordPage /> },
         ],
