@@ -1,9 +1,13 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy import update
+from sqlalchemy.orm import Session
 from starlette.responses import Response
 
 from app.core.config import Settings, get_settings
-from app.dependencies import get_storage
+from app.dependencies import get_db, get_storage
+from app.models import MediaObject
 from app.services.storage import StorageService
+from app.services.storage.keys import original_upload_key
 from app.services.storage.local import verify_local_upload
 
 router = APIRouter(prefix="/files", tags=["files"])
@@ -21,6 +25,7 @@ def upload_local_file(
     expires: str = Form(...),
     signature: str = Form(...),
     file: UploadFile = File(...),
+    db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     storage: StorageService = Depends(get_storage),
 ) -> Response:
@@ -41,5 +46,21 @@ def upload_local_file(
     if size > byte_limit:
         raise HTTPException(status_code=413, detail="Uploaded file exceeds the allowed size")
 
-    storage.upload_fileobj(key, file.file, content_type)
+    # A escrita sem mudança de dados mantém a reserva bloqueada até terminar a gravação local.
+    reservation = db.scalar(
+        update(MediaObject)
+        .where(
+            MediaObject.storage_key == original_upload_key(key),
+            MediaObject.status == "pending_upload",
+        )
+        .values(updated_at=MediaObject.updated_at)
+        .returning(MediaObject.id)
+    )
+    if reservation is None:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Pending upload not found")
+    try:
+        storage.upload_fileobj(key, file.file, content_type)
+    finally:
+        db.rollback()
     return Response(status_code=204)

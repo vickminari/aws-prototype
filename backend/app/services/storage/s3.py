@@ -50,6 +50,13 @@ class S3StorageService(StorageService):
             content_type=response.get("ContentType", "application/octet-stream"),
         )
 
+    def copy(self, source_key: str, destination_key: str) -> None:
+        self.client.copy_object(
+            Bucket=self.bucket,
+            Key=destination_key,
+            CopySource={"Bucket": self.bucket, "Key": source_key},
+        )
+
     def read_range(self, key: str, start: int, end: int) -> bytes:
         self._validate_range(start, end)
         response = self.client.get_object(Bucket=self.bucket, Key=key, Range=f"bytes={start}-{end}")

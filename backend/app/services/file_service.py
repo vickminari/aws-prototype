@@ -19,6 +19,7 @@ from app.schemas.file import (
 )
 from app.services import quota_service
 from app.services.storage import StorageService
+from app.services.storage.keys import staging_upload_key
 
 FILE_ORDER = {
     "recent": MediaObject.created_at.desc(),
@@ -168,13 +169,15 @@ def delete_file(db: Session, storage: StorageService, user: User, file_id: UUID)
     try:
         media = get_owned_file(db, user.id, file_id, for_update=True)
         keys = [media.storage_key]
+        if media.status == "pending_upload":
+            keys.append(staging_upload_key(media.storage_key))
         if media.thumbnail_key:
             keys.append(media.thumbnail_key)
         keys.extend(variant.storage_key for variant in media.variants)
-        storage.delete_many(list(dict.fromkeys(keys)))
 
         # O banco remove os derivados e associações por cascata. Só a requisição que
-        # removeu o registro pode devolver a cota, inclusive em bancos sem FOR UPDATE.
+        # removeu o registro pode devolver a cota. A remoção fica na transação até
+        # o storage responder, bloqueando a gravação local mesmo sem FOR UPDATE.
         size_bytes = db.scalar(
             delete(MediaObject)
             .where(MediaObject.id == file_id, MediaObject.owner_id == user.id)
@@ -182,6 +185,7 @@ def delete_file(db: Session, storage: StorageService, user: User, file_id: UUID)
         )
         if size_bytes is None:
             raise NotFoundError("Arquivo não encontrado")
+        storage.delete_many(list(dict.fromkeys(keys)))
         quota_service.release(db, user.id, size_bytes)
         db.commit()
     finally:

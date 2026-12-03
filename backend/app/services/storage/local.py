@@ -74,6 +74,9 @@ class LocalStorageService(StorageService):
         content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         return ObjectInfo(path.stat().st_size, content_type)
 
+    def copy(self, source_key: str, destination_key: str) -> None:
+        self.download_to(source_key, self._path_for(destination_key))
+
     def read_range(self, key: str, start: int, end: int) -> bytes:
         self._validate_range(start, end)
         with self._path_for(key).open("rb") as file:

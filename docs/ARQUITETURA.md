@@ -1424,7 +1424,7 @@ Criados por Pedro Emanuel na #21 ([report 05](aws/report_05_ssm_parameters.md)),
 | Criptografia | SSE-S3 (padrão) |
 | Versionamento | desligado |
 | Prefixos | `users/{uid}/{profile,images,audios,videos}/...` (seção 5.7) e `avatars/` (cópia da sprint 1) |
-| Lifecycle | `AbortIncompleteMultipartUpload` após 1 dia |
+| Lifecycle | [`media-bucket-lifecycle.json`](../infra/policies/media-bucket-lifecycle.json): cancela multipart incompleto e expira objetos de `users/_pending/` após 1 dia |
 | Acesso | só pelas roles `proto2-app-role` e `proto2-worker-role`; navegador lê e envia por URLs/formulários pré-assinados |
 | CORS | necessário, porque o navegador envia o arquivo direto ao bucket (ADR-022) |
 
@@ -1441,6 +1441,8 @@ Criados por Pedro Emanuel na #21 ([report 05](aws/report_05_ssm_parameters.md)),
 ```
 
 A origem da CloudFront só existe depois da #84; o CORS é criado com `localhost` e atualizado em seguida (registrado no report 10). Cópia dos avatares: `aws s3 sync s3://proto1-avatars-grupob31641132/avatars/ s3://proto2-media-grupob31641132/avatars/`.
+
+Aplique as regras de lifecycle no provisionamento da #79, antes de servir o upload direto. O formulário escreve em `users/_pending/`, e o `complete` copia e valida o objeto na chave definitiva. Se um POST em andamento terminar depois de o usuário confirmar a exclusão, a gravação fica restrita ao prefixo temporário e expira pelo lifecycle. Em ambientes que já emitiram formulários para a chave definitiva, drene esses uploads antes da troca de versão.
 
 ### 8.12 Fila SQS (planejado, #80)
 

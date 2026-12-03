@@ -184,3 +184,23 @@ def test_storage_usage_tracks_upload_and_deletion(csrf_client, auth_user, app, d
     after = csrf_client.get(storage_url)
     assert after.status_code == 200
     assert after.json() == {"used_bytes": 0, "quota_bytes": 8192}
+
+
+def test_local_upload_requires_a_pending_reservation(csrf_client, auth_user, delete_storage):
+    initialized = csrf_client.post(
+        "/api/files/uploads",
+        json={"filename": "image.png", "size_bytes": 16, "content_type": "image/png"},
+    )
+    assert initialized.status_code == 201
+    ticket = initialized.json()
+    assert csrf_client.delete(f"/api/files/{ticket['file_id']}").status_code == 204
+
+    upload = ticket["upload"]
+    response = csrf_client.post(
+        upload["url"],
+        data=upload["fields"],
+        files={"file": ("image.png", b"contents", "image/png")},
+    )
+
+    assert response.status_code == 404
+    delete_storage.upload_fileobj.assert_not_called()

@@ -62,6 +62,10 @@ class StorageService(ABC):
         """Return object size and type, or ``None`` if it does not exist."""
 
     @abstractmethod
+    def copy(self, source_key: str, destination_key: str) -> None:
+        """Snapshot an uploaded object at the permanent key before validation."""
+
+    @abstractmethod
     def read_range(self, key: str, start: int, end: int) -> bytes:
         """Read an inclusive byte range from an object."""
 

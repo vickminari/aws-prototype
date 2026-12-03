@@ -3,6 +3,18 @@ from typing import Literal
 from uuid import UUID
 
 MediaType = Literal["images", "audios", "videos"]
+UPLOAD_STAGING_PREFIX = "users/_pending/"
+
+
+def staging_upload_key(original_key: str) -> str:
+    """Keep browser uploads separate from the permanent key served by the API."""
+    return f"{UPLOAD_STAGING_PREFIX}{original_key.removeprefix('users/')}"
+
+
+def original_upload_key(ticket_key: str) -> str:
+    if ticket_key.startswith(UPLOAD_STAGING_PREFIX):
+        return f"users/{ticket_key.removeprefix(UPLOAD_STAGING_PREFIX)}"
+    return ticket_key
 
 
 def build_media_key(

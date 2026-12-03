@@ -36,6 +36,9 @@ class FakeUploadStorage:
     def write(self, key: str, content: bytes) -> None:
         self.objects[key] = content
 
+    def copy(self, source_key: str, destination_key: str) -> None:
+        self.objects[destination_key] = self.objects[source_key]
+
     def download_to(self, key: str, path: str | Path) -> None:
         Path(path).write_bytes(self.objects[key])
 
@@ -45,6 +48,10 @@ class FakeUploadStorage:
     def delete(self, key: str) -> None:
         self.deleted.append(key)
         self.objects.pop(key, None)
+
+    def delete_many(self, keys: list[str]) -> None:
+        for key in keys:
+            self.delete(key)
 
     def get_url(self, key: str, *, download_name: str | None = None, expires_in: int = 3600) -> str:
         return f"https://storage.example/{key}"
@@ -200,7 +207,10 @@ def test_complete_rejects_object_larger_than_declared_size(
         content_type="image/png",
     )
     media = _media_for(db_session, initialized["file_id"])
-    upload_storage.write(media.storage_key, content)
+    staging_key = initialized["upload"]["fields"]["key"]
+    assert staging_key.startswith("users/_pending/")
+    assert staging_key != media.storage_key
+    upload_storage.write(staging_key, content)
 
     response = _complete_upload(csrf_client, str(media.id))
 
@@ -244,7 +254,9 @@ def test_complete_image_returns_ready_file_with_thumbnail_and_properties(
         content_type="image/png",
     )
     media = _media_for(db_session, initialized["file_id"])
-    upload_storage.write(media.storage_key, content)
+    staging_key = initialized["upload"]["fields"]["key"]
+    assert staging_key != media.storage_key
+    upload_storage.write(staging_key, content)
 
     response = _complete_upload(csrf_client, str(media.id))
 
@@ -255,6 +267,8 @@ def test_complete_image_returns_ready_file_with_thumbnail_and_properties(
     assert data["image"]["width"] == 4
     assert data["image"]["height"] == 3
     assert media.thumbnail_key in upload_storage.objects
+    assert upload_storage.objects[media.storage_key] == content
+    assert staging_key not in upload_storage.objects
     assert auth_user.storage_used_bytes == len(content)
 
 
@@ -284,16 +298,17 @@ def test_complete_video_queues_file_for_processing(
     assert queue.messages[0]["requested_at"]
 
 
-def test_local_storage_upload_accepts_valid_ticket_without_csrf(client, app, tmp_path):
+def test_local_storage_upload_accepts_valid_ticket_without_csrf(
+    client, app, tmp_path, media_factory
+):
     from app.core.config import get_settings
 
     settings = app.dependency_overrides[get_settings]()
     storage = LocalStorageService(media_root=tmp_path, csrf_secret=settings.csrf_secret)
     app.dependency_overrides[get_storage] = lambda: storage
     content = _png_bytes()
-    ticket = storage.create_upload(
-        "users/u/images/f/original.png", "image/png", len(content), expires_in=900
-    )
+    media = media_factory()
+    ticket = storage.create_upload(media.storage_key, "image/png", len(content), expires_in=900)
 
     response = client.post(
         ticket.url,
@@ -302,7 +317,7 @@ def test_local_storage_upload_accepts_valid_ticket_without_csrf(client, app, tmp
     )
 
     assert response.status_code == 204
-    assert storage.read_range("users/u/images/f/original.png", 0, len(content) - 1) == content
+    assert storage.read_range(media.storage_key, 0, len(content) - 1) == content
 
 
 def test_local_storage_upload_rejects_modified_ticket(client, app, tmp_path):

@@ -6,6 +6,7 @@ import boto3
 import pytest
 from moto import mock_aws
 
+from app.services.storage.keys import staging_upload_key
 from app.services.storage.s3 import S3StorageService
 
 BUCKET = "media-upload-tests"
@@ -57,3 +58,16 @@ def test_s3_head_range_download_and_delete_many(storage, tmp_path):
 
     storage.delete_many([key])
     assert storage.head(key) is None
+
+
+def test_s3_copy_keeps_the_original_independent_of_staging_cleanup(storage):
+    original = "users/u/images/f/original.png"
+    staging = staging_upload_key(original)
+    content = b"image bytes"
+    storage.upload_fileobj(staging, BytesIO(content), "image/png")
+
+    storage.copy(staging, original)
+    storage.delete(staging)
+
+    assert storage.head(staging) is None
+    assert storage.read_range(original, 0, len(content) - 1) == content
