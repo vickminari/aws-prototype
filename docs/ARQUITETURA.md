@@ -1668,15 +1668,15 @@ Por que não escalar pela CPU: um único job de FFmpeg já leva a CPU a 100% e c
 
 ### 9.1 Containers
 
-**Imagens (planejado, #65):** o workflow `.github/workflows/images.yml` constrói e publica no GHCR, a cada push na `main` e na `dev` (ADR-031), três imagens com a tag = **SHA do commit** (nunca `latest`, ADR-025):
+**Imagens (#65):** o workflow `.github/workflows/images.yml` constrói e publica no GHCR, a cada push na `main` e na `dev` (ADR-031) ou por disparo manual, três imagens com a tag = **SHA completo do commit**, que é o que o deploy usa (nunca `latest`, ADR-025), e uma tag com o nome da branch, só para consulta. Pushes seguidos entram na fila em vez de se cancelar, para todo SHA ter imagem. O cache das camadas fica no GitHub Actions (`type=gha`), separado por imagem.
 
 | Imagem | Origem | Conteúdo |
 |---|---|---|
 | `ghcr.io/vickminari/aws-prototype-api` | `backend/Dockerfile`, target `api` | Python 3.12, usuário sem privilégios, `entrypoint.sh` (Alembic se `RUN_MIGRATIONS=1` + Uvicorn) |
-| `ghcr.io/vickminari/aws-prototype-worker` | `backend/Dockerfile`, target `worker` | a imagem da API + FFmpeg; comando `python -m app.worker` |
-| `ghcr.io/vickminari/aws-prototype-web` | `frontend/Dockerfile` | build do Vite servido pelo Nginx (só HTTP) |
+| `ghcr.io/vickminari/aws-prototype-worker` | `backend/Dockerfile`, target `worker` | o mesmo venv da API + FFmpeg, usuário sem privilégios; comando `python -m app.worker`. A camada do FFmpeg vem antes do código e fica em cache entre os builds |
+| `ghcr.io/vickminari/aws-prototype-web` | `frontend/Dockerfile` | build do Vite servido pelo Nginx (só HTTP a partir da #87) |
 
-O workflow usa o `GITHUB_TOKEN` com `packages: write`; nenhuma credencial AWS fica no GitHub. Os pacotes são públicos, como o repositório (ADR-007): as instâncias fazem `docker pull` sem login.
+O workflow usa o `GITHUB_TOKEN` com `packages: write`; nenhuma credencial AWS fica no GitHub. Os pacotes são públicos, como o repositório (ADR-007): as instâncias fazem `docker pull` sem login. Se o GHCR criar um pacote como privado na primeira publicação, a dona do repositório muda a visibilidade em *Package settings → Change visibility*.
 
 **Arquivos Compose:**
 
