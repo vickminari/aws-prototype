@@ -13,6 +13,10 @@ Na raiz do repositório:
 docker compose up --build
 ```
 
+A imagem instala as dependências pelo `uv.lock` (`uv sync --locked`), as mesmas versões do CI
+e dos testes. Depois de mudar dependências no `pyproject.toml`, rode `uv lock` antes do build,
+senão o build falha. Ao atualizar o lock, veja o aviso sobre o `opentelemetry-api` na ARQ §9.1.
+
 - API: <http://localhost:8000/api/health> (`{"status": "ok", "db": "ok"}`; 503 se o banco não responder)
 - Health do ALB: <http://localhost:8000/api/health/live> (`{"status": "ok"}`, sem consultar o banco; ADR-027)
 - Swagger: <http://localhost:8000/api/docs>
