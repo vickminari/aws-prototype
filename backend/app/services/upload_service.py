@@ -26,7 +26,7 @@ from app.services import quota_service
 from app.services.file_service import file_detail, get_owned_file
 from app.services.media_types import detect_media_type, validate_declared_format
 from app.services.processing.images import process_image
-from app.services.queue.memory import MemoryQueue
+from app.services.queue import QueueService
 from app.services.storage import StorageService
 from app.services.storage.keys import staging_upload_key
 
@@ -132,7 +132,7 @@ def cleanup_abandoned_uploads(
 def complete_upload(
     db: Session,
     storage: StorageService,
-    queue: MemoryQueue,
+    queue: QueueService,
     user: User,
     file_id: UUID,
     settings: Settings,
@@ -141,7 +141,7 @@ def complete_upload(
 
     A content mismatch removes the object and record and refunds the whole reservation.
     A valid image is processed immediately; audio and video are marked queued and
-    published to the memory queue after the database commit.
+    published to the processing queue after the database commit.
     """
     media = get_owned_file(db, user.id, file_id, for_update=True)
     if media.status != "pending_upload":

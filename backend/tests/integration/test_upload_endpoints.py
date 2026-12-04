@@ -292,10 +292,11 @@ def test_complete_video_queues_file_for_processing(
 
     assert response.status_code == 202
     assert response.json()["status"] == "queued"
-    assert len(queue.messages) == 1
-    assert queue.messages[0]["file_id"] == str(media.id)
-    assert queue.messages[0]["media_type"] == "video"
-    assert queue.messages[0]["requested_at"]
+    messages = queue.receive(max_messages=10, wait_seconds=0)
+    assert len(messages) == 1
+    assert messages[0].body["file_id"] == str(media.id)
+    assert messages[0].body["media_type"] == "video"
+    assert messages[0].body["requested_at"]
 
 
 def test_local_storage_upload_accepts_valid_ticket_without_csrf(
