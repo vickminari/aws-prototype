@@ -9,7 +9,7 @@ from pathlib import Path
 
 from app.core.config import Settings
 from app.services.queue import InMemoryQueueService
-from app.worker import run
+from app.worker.runner import run
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
@@ -24,7 +24,7 @@ def test_run_returns_when_stop_is_set():
 def test_run_does_not_consume_messages(monkeypatch):
     queue = InMemoryQueueService()
     queue.publish({"file_id": "f", "media_type": "video"})
-    monkeypatch.setattr("app.worker.create_queue", lambda _settings: queue)
+    monkeypatch.setattr("app.worker.runner.create_queue", lambda _settings: queue)
     stop = threading.Event()
     stop.set()
 
