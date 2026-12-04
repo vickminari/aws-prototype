@@ -1700,9 +1700,11 @@ O workflow usa o `GITHUB_TOKEN` com `packages: write`; nenhuma credencial AWS fi
 
 Detalhes no [report 07](aws/report_07_deploy.md) (ADR-015). Na `proto1-app`, pelo Session Manager: `sudo -i`, `cd /opt/proto1 && ./infra/ec2/deploy.sh`, que faz `git pull --ff-only`, roda o `load-env.sh` (`/proto1/prod/`), `docker compose -f docker-compose.prod.yml up -d --build --wait`, emite o certificado no primeiro deploy, limpa imagens e testa `/api/health` por HTTP e HTTPS. Continua valendo até o cutover (seção 9.5).
 
+> ⚠️ **Desde 04/12/2026, não rodar o `deploy.sh` na `proto1-app`.** O `backend/Dockerfile` da `main` ainda instala as dependências com `pip install .` (corrigido só na `dev`, #105, seção 9.1), e uma imagem construída a partir de agora responde 500 em todas as rotas. O que está no ar continua funcionando, porque a imagem de lá já foi construída. Para aplicar um parâmetro novo do Parameter Store sem rebuild (por exemplo, a PoC da CloudFront, #84), como root: `cd /opt/proto1 && bash ./infra/ec2/load-env.sh && docker compose -f docker-compose.prod.yml up -d --no-build --wait`. O aviso vale até o PR `dev → main` ou até o cutover, o que vier antes.
+
 ### 9.3 Walking skeleton da sprint 2 (planejado, #83–#85)
 
-Assim que existirem o ALB (#83), a CloudFront final (#84) e o ASG do app (#85), a `main` do momento (ainda sem as funcionalidades da sprint 2) é servida por CloudFront → ALB → ASG, com as imagens publicadas pela #65. Isso valida cedo rede, SGs, roles, Parameter Store, GHCR, health check e cookie/CSRF no domínio novo. Daí em diante, o ambiente roda commits da `dev` para testes de integração e, depois do freeze, só da `main` (seção 9.4).
+Assim que existirem o ALB (#83), a CloudFront final (#84) e o ASG do app (#85), um commit da `dev` é servido por CloudFront → ALB → ASG, com as imagens publicadas pela #65. Não pode ser a `main`: até o PR `dev → main`, ela não tem imagens no GHCR (o `images.yml` só existe na `dev`) e o `Dockerfile` dela gera uma API quebrada (seção 9.2). Serve qualquer SHA da `dev` a partir do merge do #105 (`d7b450e`). Isso valida cedo rede, SGs, roles, Parameter Store, GHCR, health check e cookie/CSRF no domínio novo. Daí em diante, o ambiente roda commits da `dev` para testes de integração e, depois do freeze, só da `main` (seção 9.4).
 
 ### 9.4 Deploy da sprint 2: imagens no GHCR + instance refresh (planejado, #87)
 
