@@ -62,13 +62,15 @@ CF_PREFIX_LIST_ID="$(aws ec2 describe-managed-prefix-lists \
 [ "${CF_PREFIX_LIST_ID}" != "None" ] || fail "Prefix list ${CF_PREFIX_LIST_NAME} não encontrada na região ${AWS_REGION}."
 save_output CF_PREFIX_LIST_ID "${CF_PREFIX_LIST_ID}"
 
-# Uma regra com prefix list conta como MaxEntries regras na cota do SG (padrão: 60
-# regras de entrada por SG). Por isso o proto2-sg-alb não tem outra regra de entrada.
-CF_PREFIX_LIST_MAX="$(aws ec2 describe-managed-prefix-lists \
-  --prefix-list-ids "${CF_PREFIX_LIST_ID}" \
-  --query 'PrefixLists[0].MaxEntries' --output text)"
-printf '    Prefix list %s: MaxEntries=%s (peso da regra na cota do SG)\n' \
-  "${CF_PREFIX_LIST_ID}" "${CF_PREFIX_LIST_MAX}"
+# A regra com esta prefix list pesa 55 na cota do SG (padrão: 60 regras de entrada
+# por SG), segundo a documentação da CloudFront. Por isso o proto2-sg-alb não tem outra
+# regra de entrada. Listas gerenciadas pela AWS não informam MaxEntries no
+# describe-managed-prefix-lists; o script mostra só quantos blocos de IP a lista tem hoje.
+CF_PREFIX_LIST_ENTRIES="$(aws ec2 get-managed-prefix-list-entries \
+  --prefix-list-id "${CF_PREFIX_LIST_ID}" \
+  --query 'length(Entries)' --output text)"
+printf '    Prefix list %s: %s blocos de IP hoje (a regra pesa 55 na cota do SG)\n' \
+  "${CF_PREFIX_LIST_ID}" "${CF_PREFIX_LIST_ENTRIES}"
 
 # Proteção contra execução dupla: o nome do SG é único por VPC.
 for name in "${SG_ALB_NAME}" "${SG_APP_NAME}" "${SG_WORKER_NAME}"; do
