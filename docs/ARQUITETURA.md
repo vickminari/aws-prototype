@@ -1675,9 +1675,13 @@ Por que não escalar pela CPU: um único job de FFmpeg já leva a CPU a 100% e c
 
 | Imagem | Origem | Conteúdo |
 |---|---|---|
-| `ghcr.io/vickminari/aws-prototype-api` | `backend/Dockerfile`, target `api` | Python 3.12, usuário sem privilégios, `entrypoint.sh` (Alembic se `RUN_MIGRATIONS=1` + Uvicorn) |
+| `ghcr.io/vickminari/aws-prototype-api` | `backend/Dockerfile`, target `api` | Python 3.12, dependências do `uv.lock` (`uv sync --locked`, as mesmas do CI), usuário sem privilégios, `entrypoint.sh` (Alembic se `RUN_MIGRATIONS=1` + Uvicorn) |
 | `ghcr.io/vickminari/aws-prototype-worker` | `backend/Dockerfile`, target `worker` | o mesmo venv da API + FFmpeg, usuário sem privilégios; comando `python -m app.worker`. A camada do FFmpeg vem antes do código e fica em cache entre os builds |
 | `ghcr.io/vickminari/aws-prototype-web` | `frontend/Dockerfile` | build do Vite servido pelo Nginx (só HTTP a partir da #87) |
+
+**Versões fixadas pelo `uv.lock`:** até 04/12/2026, o estágio `install` usava `pip install .`, que ignora o lock e resolve as versões mais novas no dia do build. Uma dependência indireta publicada depois do lock (`opentelemetry-api` 1.46.0, puxada pelo FastAPI) fez a API responder 500 em todas as rotas dentro do container, inclusive `/api/health`, enquanto os testes, que usam o lock, passavam. Desde então a imagem usa `uv sync --locked`: o build é reproduzível e falha se o `uv.lock` estiver desatualizado em relação ao `pyproject.toml`.
+
+> **Ao atualizar o `uv.lock` (`uv lock --upgrade`):** enquanto o FastAPI não for compatível com o `opentelemetry-api` 1.46, restrinja a versão (`uv lock --upgrade` com `"opentelemetry-api<1.46"` nas dependências do `pyproject.toml`) e confira `/api/health` com `docker compose up --build`, não só os testes.
 
 O workflow usa o `GITHUB_TOKEN` com `packages: write`; nenhuma credencial AWS fica no GitHub. Os pacotes são públicos, como o repositório (ADR-007): as instâncias fazem `docker pull` sem login. Se o GHCR criar um pacote como privado na primeira publicação, a dona do repositório muda a visibilidade em *Package settings → Change visibility*.
 
