@@ -34,7 +34,7 @@ from app.schemas.file import (
     UploadTicket,
 )
 from app.services.file_service import delete_file, get_file, list_files, update_file
-from app.services.queue.memory import MemoryQueue
+from app.services.queue import QueueService
 from app.services.storage import StorageService
 from app.services.upload_service import complete_upload, init_upload
 
@@ -211,7 +211,7 @@ def complete(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     storage: StorageService = Depends(get_storage),
-    queue: MemoryQueue = Depends(get_queue),
+    queue: QueueService = Depends(get_queue),
     settings: Settings = Depends(get_settings),
 ) -> FileDetail:
     result = complete_upload(db, storage, queue, current_user, file_id, settings)

@@ -488,7 +488,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   │   ├── auth_cookies.py, auth_session.py, csrf_http.py
 │   │   ├── worker/               # (sprint 2) ponto de entrada do worker: python -m app.worker
 │   │   │   ├── __main__.py       # lê config, instala o tratamento de SIGTERM, chama o runner
-│   │   │   └── runner.py         # laço de consumo: receber, despachar ao service, apagar a mensagem
+│   │   │   └── runner.py         # laço de consumo: receber, despachar ao service, apagar a mensagem (#72; na #71 só espera a parada)
 │   │   └── dependencies.py       # get_db, get_current_user, get_storage, get_queue (sprint 2), require_csrf
 │   ├── alembic/                  # migrações (env.py com advisory lock no PostgreSQL, sprint 2)
 │   ├── tests/
@@ -881,9 +881,9 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 | `MAX_UPLOAD_BYTES` | `104857600` | `104857600` (limite por arquivo) |
 | `UPLOAD_URL_EXPIRE_SECONDS` | `900` | `900` (validade do POST pré-assinado) |
 | `PENDING_UPLOAD_TTL_MINUTES` | `60` | `60` (depois disso o upload não concluído é liberado) |
-| `QUEUE_BACKEND` | `memory` (testes) ou `sqs` (compose de dev, com ElasticMQ) | `sqs` **(planejado, #71)** |
-| `SQS_QUEUE_URL` | `http://elasticmq:9324/000000000000/proto2-media-jobs` | URL da `proto2-media-jobs` (SSM) **(planejado, #71)** |
-| `AWS_ENDPOINT_URL` | `http://elasticmq:9324` (só o SQS do dev) | não definida **(planejado, #71)** |
+| `QUEUE_BACKEND` | `memory` (testes) ou `sqs` (compose de dev, com ElasticMQ) | `sqs` |
+| `SQS_QUEUE_URL` | `http://elasticmq:9324/000000000000/proto2-media-jobs` | URL da `proto2-media-jobs` (SSM) |
+| `AWS_ENDPOINT_URL` | `http://elasticmq:9324` (compose de dev; o boto3 a usa em todos os clientes, por isso o dev usa storage `local`) | não definida |
 | `RUN_MIGRATIONS` | `1` | `1` no app, `0` no worker |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `3` / `2` | `3` / `2` (o `db.t4g.micro` aceita ~80 conexões) |
 | `VIDEO_MAX_DURATION_SECONDS` | `600` | `600` |
@@ -899,7 +899,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 - Datas sempre em UTC no banco; o frontend formata para `America/Fortaleza`.
 - Estilo: `ruff check` e `ruff format` sem erros (o CI bloqueia).
 
-### 5.10 Fila de processamento e worker (planejado, #71 e #72)
+### 5.10 Fila de processamento (#71) e worker (planejado, #72)
 
 **Interface `QueueService`** (`services/queue/base.py`), no mesmo padrão do storage:
 
@@ -910,7 +910,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 | `delete(message) -> None` | Confirma o job |
 | `extend_visibility(message, seconds) -> None` | Heartbeat durante um job longo; `seconds=0` devolve a mensagem na hora |
 
-Implementações: `SqsQueueService` (boto3; usa `AWS_ENDPOINT_URL` para falar com o ElasticMQ no dev) e `InMemoryQueueService` (testes). `create_queue(settings)` escolhe por `QUEUE_BACKEND`, e `get_queue` é a dependência dos controllers.
+Implementações: `SqsQueueService` (boto3; usa `AWS_ENDPOINT_URL` para falar com o ElasticMQ no dev; `receive_count` vem de `ApproximateReceiveCount`) e `InMemoryQueueService` (testes e `uvicorn` sem Docker; simula visibility timeout e `receive_count`, só dentro do processo). `create_queue(settings)` escolhe por `QUEUE_BACKEND` (com `sqs`, exige `SQS_QUEUE_URL`), e `get_queue` é a dependência dos controllers. A API cria a fila uma vez ao iniciar (`create_app`). Os mesmos testes de contrato rodam nas duas implementações (`tests/unit/test_queue.py`, SQS pelo `moto`).
 
 **Mensagem** (contrato entre o upload e o worker):
 
@@ -920,7 +920,7 @@ Implementações: `SqsQueueService` (boto3; usa `AWS_ENDPOINT_URL` para falar co
 
 `media_type` é `video` ou `audio` (imagens não passam pela fila). A mensagem não carrega dados do usuário nem chaves do S3: o worker lê tudo do banco a partir do `file_id`.
 
-**Worker** (`python -m app.worker`):
+**Worker** (`python -m app.worker`; pacote `app/worker/`). Na #71 ele é provisório: cria a fila, espera o `SIGTERM` e **não** recebe mensagens (receber sem apagar mandaria cada job para a DLQ). O comportamento abaixo chega na #72:
 
 1. Laço de long polling (20 s), uma mensagem por vez.
 2. Para cada mensagem: abre uma sessão do banco e chama `processing_service.process_job(db, storage, file_id)`.
@@ -932,7 +932,7 @@ Implementações: `SqsQueueService` (boto3; usa `AWS_ENDPOINT_URL` para falar co
 8. **`SIGTERM`** (scale-in do ASG ou deploy): para de receber mensagens; se houver um job em andamento, chama `extend_visibility(msg, 0)` para devolvê-lo à fila na hora e encerra. O próximo worker refaz o job do início.
 9. Diretório temporário por job, sempre apagado no fim; processo como usuário sem privilégios no container.
 
-**Dev local:** o `docker-compose.yml` ganha `elasticmq` (`softwaremill/elasticmq-native`, filas declaradas em `infra/dev/elasticmq.conf`), o serviço `worker` (mesma imagem do target `worker`) e um volume `media` compartilhado entre `api` e `worker` (storage local).
+**Dev local:** o `docker-compose.yml` tem o `elasticmq` (`softwaremill/elasticmq-native:1.7.1`, porta 9324; a `proto2-media-jobs` e a DLQ, com os atributos da seção 8.12, declaradas em `infra/dev/elasticmq.conf`), o serviço `worker` (target `worker`, `RUN_MIGRATIONS=0`) e um volume `media` compartilhado entre `api` e `worker` (storage local). A `api` e o `worker` recebem a configuração da fila e credenciais fictícias pelo próprio compose. A imagem `-native` não tem interface web; como inspecionar as filas está no `backend/README.md`.
 
 ### 5.11 Processamento de mídia por tipo (planejado, #68, #73 e #74)
 

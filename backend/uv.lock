@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.12.*"
 
 [[package]]
@@ -885,7 +885,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "filetype", specifier = ">=1.2" },
     { name = "httpx2", marker = "extra == 'dev'", specifier = ">=2.16" },
-    { name = "moto", extras = ["server", "s3"], marker = "extra == 'dev'", specifier = ">=5.0" },
+    { name = "moto", extras = ["server", "s3", "sqs"], marker = "extra == 'dev'", specifier = ">=5.0" },
     { name = "pillow", specifier = ">=11.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pwdlib", extras = ["argon2"], specifier = ">=0.2" },

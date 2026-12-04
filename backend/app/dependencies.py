@@ -23,7 +23,7 @@ from app.core.database import SessionLocal
 from app.core.exceptions import InvalidTokenError
 from app.models import User
 from app.services import auth_service
-from app.services.queue import MemoryQueue, create_queue
+from app.services.queue import QueueService, create_queue
 from app.services.storage import StorageService, create_storage
 
 # Só documenta o esquema no OpenAPI: o nome real depende do ambiente e é lido
@@ -80,8 +80,8 @@ def get_storage() -> StorageService:
     return create_storage(get_settings())
 
 
-def get_queue() -> MemoryQueue:
-    """Return the process-local queue configured for the current API instance."""
+def get_queue() -> QueueService:
+    """Cria a fila de processamento configurada (memória ou SQS, issue #71)."""
     from app.core.config import get_settings
 
     return create_queue(get_settings())

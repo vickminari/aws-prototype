@@ -5,13 +5,16 @@ Decisões completas em `docs/ARQUITETURA.md` (§5 backend, §6 testes).
 
 ## Como rodar
 
-### Com Docker (API + PostgreSQL)
+### Com Docker (API + PostgreSQL + fila + worker)
 
 Na raiz do repositório:
 
 ```bash
 docker compose up --build
 ```
+
+Sobem quatro serviços: `db` (PostgreSQL), `api`, `elasticmq` (fila compatível com o SQS, ver
+[Fila de processamento](#fila-de-processamento-sprint-2-71)) e `worker`.
 
 A imagem instala as dependências pelo `uv.lock` (`uv sync --locked`), as mesmas versões do CI
 e dos testes. Depois de mudar dependências no `pyproject.toml`, rode `uv lock` antes do build,
@@ -276,6 +279,66 @@ Services puros em `services/processing/` (recebem caminhos e não acessam S3, fi
   | OGG | `vorbis` (ou `opus`) | — |
   | FLAC (com ou sem capa) | `flac` | `thumb.jpg` se tiver capa |
 
+### Fila de processamento (sprint 2, #71)
+
+`services/queue/` segue o padrão do storage (ARQ §5.10): a interface `QueueService`
+(`publish`, `receive`, `delete`, `extend_visibility`) e duas implementações, escolhidas pela
+`create_queue(settings)` conforme `QUEUE_BACKEND`:
+
+| Implementação | Onde | Observação |
+|---|---|---|
+| `InMemoryQueueService` (`memory`) | testes e `uvicorn` sem Docker | só dentro do processo: a API e o worker não a compartilham |
+| `SqsQueueService` (`sqs`) | compose de dev (ElasticMQ) e produção (SQS) | boto3 com long polling; `receive_count` vem de `ApproximateReceiveCount` |
+
+O upload de vídeo e áudio publica `{"file_id", "media_type", "requested_at"}` depois do
+commit no banco. O worker (`python -m app.worker`) por enquanto só sobe e espera o `SIGTERM`:
+ele **não** consome a fila (o consumo chega na #72), então as mensagens publicadas ficam
+paradas na `proto2-media-jobs`.
+
+**Fila local (ElasticMQ):** o `docker-compose.yml` sobe a `softwaremill/elasticmq-native`
+na porta 9324, com a `proto2-media-jobs` (visibilidade de 1800 s, long polling de 20 s,
+redrive após 3 recebimentos) e a `proto2-media-jobs-dlq`, declaradas em
+`infra/dev/elasticmq.conf`, os mesmos atributos da fila da AWS (ARQ §8.12). A `api` e o
+`worker` já recebem `QUEUE_BACKEND=sqs`, `SQS_QUEUE_URL`, `AWS_ENDPOINT_URL` e credenciais
+fictícias pelo compose; não é preciso `backend/.env`. A imagem `-native` não tem interface
+web: inspecione as filas pela API do SQS na porta 9324.
+
+```bash
+export AWS_ACCESS_KEY_ID=dev AWS_SECRET_ACCESS_KEY=dev AWS_DEFAULT_REGION=us-east-2
+Q=http://localhost:9324/000000000000/proto2-media-jobs
+
+aws --endpoint-url http://localhost:9324 sqs list-queues
+# Quantas mensagens estão na fila (visíveis) e em processamento (invisíveis)
+aws --endpoint-url http://localhost:9324 sqs get-queue-attributes --queue-url $Q \
+  --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible
+# Ver uma mensagem sem consumir: o visibility timeout 0 a devolve à fila na hora
+aws --endpoint-url http://localhost:9324 sqs receive-message --queue-url $Q \
+  --visibility-timeout 0 --attribute-names ApproximateReceiveCount
+# Esvaziar a fila (a DLQ: troque o final da URL por proto2-media-jobs-dlq)
+aws --endpoint-url http://localhost:9324 sqs purge-queue --queue-url $Q
+```
+
+Sem a AWS CLI instalada, rode-a pelo Docker, na rede do compose (o endpoint passa a ser
+`http://elasticmq:9324`, e a `Q` também usa `elasticmq` no lugar de `localhost`):
+
+```bash
+alias aws='docker run --rm --network aws-prototype_default -e AWS_ACCESS_KEY_ID=dev \
+  -e AWS_SECRET_ACCESS_KEY=dev -e AWS_DEFAULT_REGION=us-east-2 amazon/aws-cli'
+aws --endpoint-url http://elasticmq:9324 sqs list-queues
+```
+
+Também funciona pelo boto3 com `uv run python` (`boto3.client("sqs",
+endpoint_url="http://localhost:9324", region_name="us-east-2")`). As mensagens ficam só na
+memória do ElasticMQ: `docker compose down` (ou reiniciar o serviço) esvazia as filas.
+
+Cuidados:
+
+- O boto3 lê `AWS_ENDPOINT_URL` sozinho, para **todos** os clientes: dentro da `api` e do
+  `worker` do compose, um S3 também iria para o ElasticMQ. Por isso o compose de dev usa
+  `STORAGE_BACKEND=local`; para testar com S3 de verdade, rode sem essas variáveis.
+- A `api` e o `worker` compartilham o volume `media` (`/app/media`), para o worker ler os
+  originais gravados pelo storage local. `docker compose down -v` apaga esse volume e o banco.
+
 ### Migrações (Alembic)
 
 Toda mudança de modelo gera uma migração (ARQ §5.9). Com o PostgreSQL do compose rodando:
@@ -472,8 +535,8 @@ Ver [`.env.example`](.env.example) e ARQ §5.8. Em `ENVIRONMENT=prod` a API não
 | `MAX_UPLOAD_BYTES` | `104857600` | Limite por arquivo |
 | `UPLOAD_URL_EXPIRE_SECONDS` | `900` | Validade do POST pré-assinado |
 | `PENDING_UPLOAD_TTL_MINUTES` | `60` | Depois disso, upload não concluído é liberado |
-| `QUEUE_BACKEND` | `memory` | `memory` ou `sqs` (#71) |
-| `SQS_QUEUE_URL` / `AWS_ENDPOINT_URL` | vazias | Fila de processamento; endpoint só para o ElasticMQ do dev (#71) |
+| `QUEUE_BACKEND` | `memory` | `memory` ou `sqs` (#71); o compose de dev já define `sqs` |
+| `SQS_QUEUE_URL` / `AWS_ENDPOINT_URL` | vazias | Fila de processamento; endpoint só para o ElasticMQ do dev (#71), vale para todo cliente boto3 |
 | `RUN_MIGRATIONS` | `1` | `0` no worker: o `entrypoint.sh` pula o `alembic upgrade head` |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `3` / `2` | Pool por processo no PostgreSQL; com várias instâncias a soma precisa caber no RDS |
 | `VIDEO_MAX_DURATION_SECONDS` | `600` | Vídeo mais longo falha com `VIDEO_TOO_LONG` (#73) |
