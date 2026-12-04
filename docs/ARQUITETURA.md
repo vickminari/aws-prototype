@@ -1280,27 +1280,27 @@ A tabela principal (main) da VPC fica sem associação explícita e sem rota par
 | Direção | Protocolo/porta | Origem | Motivo |
 |---|---|---|---|
 | Entrada | TCP 5432 | `proto1-sg-web` | Sprint 1: só a `proto1-app`. **Removida no cutover (#87)** |
-| Entrada | TCP 5432 | **`proto2-sg-app`** | (planejado, #82) instâncias do app |
-| Entrada | TCP 5432 | **`proto2-sg-worker`** | (planejado, #82) workers gravam metadados e status |
+| Entrada | TCP 5432 | **`proto2-sg-app`** (`sg-08c0c7801bc208a53`) | Sprint 2 (#82): instâncias do app |
+| Entrada | TCP 5432 | **`proto2-sg-worker`** (`sg-0cf3cbd4c92f10d5c`) | Sprint 2 (#82): workers gravam metadados e status |
 | Saída | — | padrão | — |
 
-**Sprint 2** (planejado, #82, [report 13](aws/report_13_security_groups_proto2.md)):
+**Sprint 2** — criados por Thalys Yago na #82 ([report 13](aws/report_13_security_groups_proto2.md)), com `Project=proto2`:
 
-**`proto2-sg-alb`** (ALB)
+**`proto2-sg-alb`** (ALB) — `sg-06c2cf301fb1fdb9b`
 
 | Direção | Protocolo/porta | Origem/destino | Motivo |
 |---|---|---|---|
-| Entrada | TCP 80 | prefix list gerenciada `com.amazonaws.global.cloudfront.origin-facing` | Só a CloudFront alcança o ALB. A prefix list "pesa" ~55 regras na cota do SG, por isso este SG não tem outras regras de entrada |
-| Saída | TCP 80 | `proto2-sg-app` | Encaminhar para as instâncias |
+| Entrada | TCP 80 | prefix list gerenciada `com.amazonaws.global.cloudfront.origin-facing` (`pl-b6a144df`) | Só a CloudFront alcança o ALB. A prefix list "pesa" 55 regras na cota do SG, por isso este SG não tem outras regras de entrada |
+| Saída | TCP 80 | `proto2-sg-app` | Encaminhar para as instâncias (tráfego e health check); a saída padrão para `0.0.0.0/0` foi removida |
 
-**`proto2-sg-app`** (instâncias do ASG do app)
+**`proto2-sg-app`** (instâncias do ASG do app) — `sg-08c0c7801bc208a53`
 
 | Direção | Protocolo/porta | Origem/destino | Motivo |
 |---|---|---|---|
 | Entrada | TCP 80 | **`proto2-sg-alb`** | Só o ALB fala com o Nginx |
 | Saída | Todos | `0.0.0.0/0` | GHCR, GitHub, SQS, SSM, CloudWatch, S3 (endpoint) e RDS |
 
-**`proto2-sg-worker`** (instâncias do ASG de workers)
+**`proto2-sg-worker`** (instâncias do ASG de workers) — `sg-0cf3cbd4c92f10d5c`
 
 | Direção | Protocolo/porta | Origem/destino | Motivo |
 |---|---|---|---|
