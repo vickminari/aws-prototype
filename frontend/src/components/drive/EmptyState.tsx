@@ -6,7 +6,7 @@ interface EmptyStateProps {
 /** Drive sem arquivos: convite para enviar o primeiro, ou aviso de busca sem resultado. */
 export function EmptyState({ isFiltered }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 px-6 py-16 text-center">
+    <div className="page-enter flex flex-col items-center gap-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 px-6 py-16 text-center">
       <svg
         aria-hidden="true"
         viewBox="0 0 24 24"

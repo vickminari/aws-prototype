@@ -30,7 +30,7 @@ function DriveFiles({ filters }: { filters: DriveFilters }) {
     return (
       <div
         role="alert"
-        className="flex flex-col items-center gap-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 px-6 py-12 text-center"
+        className="page-enter flex flex-col items-center gap-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 px-6 py-12 text-center"
       >
         <p className="text-sm text-red-700 dark:text-red-300">
           Não foi possível carregar os arquivos.
@@ -80,7 +80,8 @@ export function DrivePage() {
   return (
     <div className="mx-auto w-full max-w-7xl">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
+        {/* key: o título entra suave (#53) ao trocar de filtro ou de busca */}
+        <div key={`${type}|${q}`} className="page-enter min-w-0">
           <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-100">
             {type ? MEDIA_TYPE_LABELS[type] : 'Meu Drive'}
           </h1>
