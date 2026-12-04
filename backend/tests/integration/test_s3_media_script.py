@@ -120,10 +120,15 @@ fi
         }
     )
 
-    def run(fail_match: str | None = None) -> subprocess.CompletedProcess[str]:
+    def run(
+        fail_match: str | None = None,
+        cloudfront_origin: str | None = None,
+    ) -> subprocess.CompletedProcess[str]:
         run_environment = environment.copy()
         if fail_match:
             run_environment["AWS_FAIL_MATCH"] = fail_match
+        if cloudfront_origin:
+            run_environment["CLOUDFRONT_ORIGIN"] = cloudfront_origin
         return subprocess.run(
             [bash, SCRIPT_PATH.relative_to(REPO_ROOT).as_posix()],
             cwd=REPO_ROOT,
@@ -165,23 +170,48 @@ def test_s3_media_script_provisions_private_bucket_and_browser_cors(run_s3_media
 
     encryption = next(c for c in commands if c[:2] == ("s3api", "put-bucket-encryption"))
     assert _option(encryption, "--bucket") == bucket
-    assert "AES256" in _option_payload(
-        encryption, "--server-side-encryption-configuration", payloads
+    encryption_config = json.loads(
+        _option_payload(encryption, "--server-side-encryption-configuration", payloads)
+    )
+    assert (
+        encryption_config["Rules"][0]["ApplyServerSideEncryptionByDefault"]["SSEAlgorithm"]
+        == "AES256"
     )
 
     tagging = next(c for c in commands if c[:2] == ("s3api", "put-bucket-tagging"))
     assert _option(tagging, "--bucket") == bucket
     tagging_config = _option_payload(tagging, "--tagging", payloads)
-    assert "Project=proto2" in tagging_config
-    assert "Owner=PedroTest" in tagging_config
+    assert "Key=Project,Value=proto2" in tagging_config
+    assert "Key=Owner,Value=PedroTest" in tagging_config
 
     cors = next(c for c in commands if c[:2] == ("s3api", "put-bucket-cors"))
     assert _option(cors, "--bucket") == bucket
-    cors_config = _option_payload(cors, "--cors-configuration", payloads)
-    for expected in ("http://localhost:5173", "POST", "GET", "ETag", "3000"):
-        assert expected in cors_config
+    cors_config = json.loads(_option_payload(cors, "--cors-configuration", payloads))
+    cors_rule = cors_config["CORSRules"][0]
+    assert cors_rule["AllowedOrigins"] == ["http://localhost:5173"]
+    assert {"POST", "GET"} <= set(cors_rule["AllowedMethods"])
+    assert cors_rule["ExposeHeaders"] == ["ETag"]
+    assert cors_rule["MaxAgeSeconds"] == 3000
 
     assert not any(c[:2] == ("s3api", "put-bucket-versioning") for c in commands)
+    assert any(c[:2] == ("s3api", "get-bucket-versioning") for c in commands)
+    assert any(c[:2] == ("s3api", "get-bucket-cors") for c in commands)
+    assert any(c[:2] == ("s3api", "get-bucket-lifecycle-configuration") for c in commands)
+
+
+def test_s3_media_script_adds_cloudfront_origin_when_provided(run_s3_media_script):
+    run, log_path = run_s3_media_script
+    result = run(cloudfront_origin="https://d1234567890abc.cloudfront.net")
+    assert result.returncode == 0, result.stderr
+
+    commands = _aws_commands(log_path)
+    payloads = _file_payloads(log_path.parent / "aws-file-arguments.log")
+    cors = next(c for c in commands if c[:2] == ("s3api", "put-bucket-cors"))
+    cors_config = json.loads(_option_payload(cors, "--cors-configuration", payloads))
+    assert cors_config["CORSRules"][0]["AllowedOrigins"] == [
+        "http://localhost:5173",
+        "https://d1234567890abc.cloudfront.net",
+    ]
 
 
 def test_s3_media_script_applies_lifecycle_and_copies_avatars_without_changing_source(
@@ -209,10 +239,19 @@ def test_s3_media_script_applies_lifecycle_and_copies_avatars_without_changing_s
         rule.get("AbortIncompleteMultipartUpload", {}).get("DaysAfterInitiation") == 1
         for rule in lifecycle_policy["Rules"]
     )
+    assert any(
+        rule.get("Filter", {}).get("Prefix") == "users/_pending/"
+        and rule.get("Expiration", {}).get("Days") == 1
+        for rule in lifecycle_policy["Rules"]
+    )
 
     avatar_sync = next(c for c in commands if c[:2] == ("s3", "sync"))
     assert avatar_sync[2] == "s3://proto1-avatars-teste79/avatars/"
     assert avatar_sync[3] == f"s3://{bucket}/avatars/"
+    source_bucket_commands = [
+        c for c in commands if any("proto1-avatars-teste79" in arg for arg in c)
+    ]
+    assert source_bucket_commands == [avatar_sync]
     assert not any(c[:2] == ("s3", "rm") for c in commands)
     assert not any(c[0] in {"rds", "dynamodb"} for c in commands)
 
