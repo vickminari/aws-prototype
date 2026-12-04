@@ -147,3 +147,11 @@ def test_create_queue_sqs_uses_configured_url():
         assert isinstance(service, SqsQueueService)
         service.publish(JOB)
         assert receive_one(service).body == JOB
+
+
+def test_create_queue_sqs_without_url_raises():
+    # O validator de Settings já barra essa combinação; model_copy pula a validação
+    settings = Settings(_env_file=None).model_copy(update={"queue_backend": "sqs"})
+
+    with pytest.raises(ValueError, match="SQS_QUEUE_URL"):
+        create_queue(settings)
