@@ -18,12 +18,21 @@ RUN useradd --create-home --uid 1000 appuser
 RUN mkdir -p /app/media && chown appuser:appuser /app/media
 
 # Instala a aplicação num venv à parte: api e worker copiam só o venv, e a camada do
-# ffmpeg do worker continua em cache quando o código muda
+# ffmpeg do worker continua em cache quando o código muda.
+# As versões vêm do uv.lock, como no CI: "pip install ." resolvia as mais novas e uma
+# dependência indireta publicada depois do lock (opentelemetry-api 1.46.0) quebrou a API.
 FROM base AS install
-RUN python -m venv /opt/venv
-COPY pyproject.toml README.md ./
+COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /usr/local/bin/uv
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never
+# Dependências primeiro: a camada só é refeita quando o pyproject.toml ou o uv.lock mudam.
+# --locked falha se o uv.lock estiver desatualizado em relação ao pyproject.toml
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --locked --no-install-project
 COPY app ./app
-RUN pip install .
+# --no-editable: o pacote é copiado para o venv, que é o que os estágios finais levam
+RUN uv sync --locked --no-editable
 
 FROM base AS worker
 RUN apt-get update \
