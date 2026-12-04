@@ -7,7 +7,7 @@
 | Data | 2026-12-04 |
 | Região | `us-east-2` |
 | Script relacionado | `infra/scripts/10_s3_media.sh` |
-| Estado da execução na AWS | Pendente de execução no CloudShell |
+| Estado da execução na AWS | Script executado no CloudShell em 2026-12-04; testes de acesso direto e POST pré-assinado pendentes |
 
 ## 1. Objetivo
 
@@ -95,6 +95,24 @@ aws s3api get-bucket-cors --bucket proto2-media-grupob31641132
 aws s3api get-bucket-lifecycle-configuration --bucket proto2-media-grupob31641132
 ```
 
+### Evidências da execução no CloudShell (2026-12-04)
+
+O script foi executado na região `us-east-2` e terminou com `Pronto. Bucket
+privado: proto2-media-grupob31641132`. A origem foi encontrada; o bucket de
+destino já existia e teve as configurações reforçadas. As capturas abaixo mostram
+a preparação, o término do script, o bloqueio público, ownership, SSE-S3, tags,
+CORS e regras de lifecycle.
+
+![Variáveis e preparação da execução no CloudShell](img/report_10_s3_media_02_preparacao.png)
+
+![Bucket de origem encontrado e execução do script; Block Public Access habilitado](img/report_10_s3_media_03_execucao.png)
+
+![Ownership BucketOwnerEnforced e criptografia SSE-S3](img/report_10_s3_media_04_criptografia.png)
+
+![Tags Project e Owner e configuração CORS](img/report_10_s3_media_05_cors_tags.png)
+
+![Lifecycle de multipart incompleto e uploads temporários; script finalizado](img/report_10_s3_media_06_lifecycle.png)
+
 Para validar que o bucket não é público, abrir a URL direta de um objeto copiado,
 por exemplo:
 
@@ -160,9 +178,11 @@ acima do limite retorna erro HTTP (`400`). O request é feito no CloudShell e,
 portanto, não valida CORS no navegador; o `get-bucket-cors` confirma as regras,
 e o teste de navegador deve ser feito a partir de `http://localhost:5173`.
 
-> **Execução AWS pendente:** preencher esta seção com os resultados e evidências
-> depois de executar o script e as verificações. Não incluir URLs pré-assinadas
-> válidas, campos do formulário, access keys ou segredos.
+**Pendente:** ainda registrar o resultado da URL direta (`403 AccessDenied`) e
+executar o teste do POST pré-assinado com arquivo pequeno e arquivo acima do
+limite. As capturas comprovam a execução do script e as configurações mostradas,
+mas não essas duas verificações. Não incluir URLs pré-assinadas válidas, campos
+do formulário, access keys ou segredos.
 
 ## 7. Referências
 
