@@ -74,8 +74,9 @@ src/
 ├── components/           ThemeToggle (switch de tema), PageLoader e PlaceholderPage
 ├── components/forms/     FormField (label, ajuda e erro para controles que não são o Input) e PasswordRules
 ├── components/profile/   AvatarUploader (foto de perfil) e ProfileForm (dados do perfil)
+├── components/drive/     Meu Drive: FileGrid, FileCard, StatusBadge, MediaTypeIcon e EmptyState
 ├── contexts/             AuthContext.tsx (AuthProvider: mantém a sessão)
-├── hooks/                useAuth (hook, tipo e contexto da sessão) e useTheme (tema claro/escuro)
+├── hooks/                useAuth (hook, tipo e contexto da sessão), useTheme (tema claro/escuro) e useFiles (lista do Drive + polling)
 ├── services/             Chamadas HTTP: api.ts (axios + CSRF + 401), authService, userService
 ├── schemas/              Schemas Zod dos formulários (authSchemas.ts, profileSchemas.ts)
 ├── types/                Tipos espelhando os schemas da API (user.ts)
@@ -89,7 +90,7 @@ src/
 | --------------------- | ------------ | ------------------------ | -------------------- |
 | `/login`              | só deslogado | `LoginPage`              | #13                  |
 | `/register`           | só deslogado | `RegisterPage`           | #13                  |
-| `/dashboard`          | protegida    | `DashboardHomePage`      | #14                  |
+| `/dashboard`          | protegida    | `DrivePage` (Meu Drive)  | #75                  |
 | `/dashboard/profile`  | protegida    | `ProfilePage`            | #15                  |
 | `/dashboard/password` | protegida    | `ChangePasswordPage`     | #16                  |
 | `/`                   | —            | `/dashboard` ou `/login` | #12                  |
@@ -100,6 +101,15 @@ Rotas "só deslogado" ficam dentro de `PublicOnlyRoute` (com sessão → `/dashb
 ### Dashboard
 
 O [`DashboardLayout`](src/layouts/DashboardLayout.tsx) envolve as rotas `/dashboard/*`: sidebar com **Início**, **Meu perfil**, **Alterar senha** e **Sair** (item da rota atual destacado), topbar com avatar e nome, e o conteúdo da página no `<Outlet />`. No celular a sidebar vira um menu aberto pelo botão da topbar. **Sair** chama `logout()` e só volta para `/login` se o servidor confirmar; em falha de rede mostra um toast e mantém a sessão. Cada página do dashboard tem o próprio `<h1>` e não precisa de `<main>` nem de fundo: o layout já fornece.
+
+### Meu Drive
+
+A [`DrivePage`](src/pages/DrivePage.tsx) lista os arquivos do usuário em cartões (miniatura, ou ícone no áudio; nome, tamanho, data e duração). Os filtros vêm da URL: `?type=image|audio|video` (sidebar) e `?q=` (busca da topbar), combináveis; o seletor **Ordenar por** troca entre recentes, nome e tamanho. A lista vem do hook [`useFiles`](src/hooks/useFiles.ts), que:
+
+- busca páginas de 24 (`PAGE_SIZE`) e junta a próxima no **Carregar mais**;
+- enquanto algum item estiver `queued`/`processing` (selo "Processando"), busca de novo as páginas carregadas a cada 5 s (`POLL_INTERVAL_MS`), menos com a aba oculta, e para quando todos ficam `ready` ou `failed` (selo "Falhou").
+
+Trocar filtro, busca ou ordem recomeça a lista (a página troca a `key` do componente da lista). Durações usam `formatDuration(segundos)` de [`utils/formatDuration.ts`](src/utils/formatDuration.ts) (ex.: `65` → `"1:05"`).
 
 Datas da API chegam em UTC; exiba com `formatDate(iso)` de [`utils/formatDate.ts`](src/utils/formatDate.ts), que usa o fuso `America/Fortaleza` (ex.: `"7 de novembro de 2026"`).
 

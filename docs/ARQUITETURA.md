@@ -1098,7 +1098,7 @@ frontend/src/
 ├── components/
 │   ├── ui/                    # Button, Input, Card, Spinner, Avatar; ConfirmDialog (sprint 2, #77)
 │   ├── forms/, profile/       # sprint 1
-│   ├── drive/                 # (sprint 2, #75) FileGrid, FileCard, StatusBadge, SearchBox, EmptyState
+│   ├── drive/                 # (sprint 2, #75) FileGrid, FileCard, StatusBadge, MediaTypeIcon, EmptyState (a busca fica no DashboardLayout, #66)
 │   ├── upload/                # (sprint 2, #76) NewButton, UploadDropzone, UploadPanel
 │   ├── file/                  # (sprint 2, #77/#78) FilePreview, FileProperties, FileEditForm, TagInput, VideoPlayer
 │   ├── StorageBar.tsx         # (sprint 2, #66) "X MB de 100 MB usados"
@@ -1160,7 +1160,7 @@ Continua proibido usar `dangerouslySetInnerHTML`. O único dado em `localStorage
 - Login usa `application/x-www-form-urlencoded`; avatar usa `multipart/form-data`; o resto JSON.
 - Erros da API exibem `detail` no toast ou embaixo do campo; o `code` decide o tratamento (`QUOTA_EXCEEDED`, `UNSUPPORTED_FILE`, `FILE_TOO_LARGE`, ...).
 - **URLs pré-assinadas** (miniaturas, visualização, download, versões) valem 1 h: a tela pede a lista ou o detalhe de novo ao ser reaberta, em vez de guardar URLs.
-- **Polling (planejado, #75 e #78):** enquanto algum item visível estiver `queued` ou `processing`, a tela consulta `GET /api/files/{id}` (ou a lista) a cada 4 s; para quando todos ficam `ready` ou `failed`, ou quando a aba fica oculta (`document.visibilityState`).
+- **Polling (#75; #78 planejado):** enquanto algum item visível estiver `queued` ou `processing`, a tela consulta `GET /api/files/{id}` (ou, no Drive, as páginas já carregadas da lista) a cada 5 s; para quando todos ficam `ready` ou `failed`, ou quando a aba fica oculta (`document.visibilityState`).
 
 ### 7.6 Boas práticas a seguir
 
@@ -1196,9 +1196,9 @@ Os 10 arquivos da sprint 1 continuam no CI (`ProtectedRoute`, `LoginPage`, `Regi
 6. O painel "Enviando N itens" (`UploadPanel`, como no Drive) mostra o progresso de cada arquivo, permite fechar e atualiza a lista e a barra de cota ao final.
 7. Erros: 413 `QUOTA_EXCEEDED` (mensagem com o espaço livre), 422 `UNSUPPORTED_FILE`/`FILE_TOO_LARGE`, 403 do S3 (formulário expirado ou tamanho fora do permitido → "tente de novo").
 
-### 7.9 Meu Drive, visualização e player (planejado, #75, #77 e #78)
+### 7.9 Meu Drive, visualização e player (#75; #77 e #78 planejados)
 
-- **Meu Drive:** grade de cards com miniatura (ou ícone do tipo), nome, tamanho, data e, em vídeo/áudio, duração; selo de status para `queued`/`processing` ("Processando…") e `failed` (com o motivo). Busca e filtros combinam (RF-4.3). Paginação por "Carregar mais" (`page_size` 24).
+- **Meu Drive:** grade de cards com miniatura (ou ícone do tipo), nome, tamanho, data e, em vídeo/áudio, duração; selo de status para `queued`/`processing` ("Processando") e `failed` ("Falhou"; o motivo, `error_code`, aparece na visualização, pois a listagem não o traz). Ordenação por recentes, nome ou tamanho. Busca e filtros combinam (RF-4.3). Paginação por "Carregar mais" (`page_size` 24).
 - **Visualização** (`/dashboard/files/:id`): prévia conforme o tipo (RF-5.2): imagem em `<img>`, áudio em `<audio controls>`, vídeo no `VideoPlayer`. Painel de propriedades por tipo (dimensões, profundidade de cor, DPI e EXIF/GPS na imagem; duração, resolução, fps, codecs e bitrate no vídeo; duração, taxa de amostragem e canais no áudio). Formulário de edição de nome, descrição, tags (chips) e gênero; botões **Baixar** (`download_url`) e **Excluir** (com confirmação).
 - **Player de vídeo:** `<video controls preload="metadata">` com pôster = miniatura; seletor com as versões de `variants`, começando pela `default_variant` (padrão 1080p, ou a maior disponível). Ao trocar de qualidade, guarda `currentTime`, troca o `src` e retoma do mesmo ponto. "Baixar original" sempre disponível.
 
