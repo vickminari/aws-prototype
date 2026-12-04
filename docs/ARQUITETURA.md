@@ -329,7 +329,7 @@ sequenceDiagram
         A->>Q: SendMessage {file_id, media_type, requested_at}
         A-->>B: 202 FileDetail (status queued)
     end
-    Note over B: Enquanto o status não for ready ou failed, a tela consulta GET /api/files/{id} a cada 4 s
+    Note over B: Enquanto o status não for ready ou failed, a tela consulta GET /api/files/{id} a cada 5 s
 ```
 
 ### 2.5 Processamento de vídeo pelo worker (planejado, #72, #73, #86)
