@@ -7,6 +7,7 @@ import { routes } from './router.tsx'
 
 vi.mock('../services/mediaService.ts', () => ({
   getStorageUsage: vi.fn().mockResolvedValue({ used_bytes: 0, quota_bytes: 104857600 }),
+  listFiles: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, page_size: 24 }),
 }))
 
 describe('router', () => {
