@@ -61,11 +61,15 @@ services:
     volumes:
       - ./infra/dev/elasticmq.conf:/opt/elasticmq.conf:ro
 
-  # Worker provisório (#71): sobe e espera o SIGTERM; o consumo da fila chega na #72
+  # Worker (#72): consome a proto2-media-jobs e processa vídeo e áudio com FFmpeg.
+  # Sem hot reload: depois de mudar o código, docker compose up -d --build worker
   worker:
     build:
       context: ./backend
       target: worker
+    # Parado no long polling, o worker só vê o SIGTERM quando o receive volta (até 20 s);
+    # com job em andamento, devolve a mensagem e sai na hora (ARQ §5.10)
+    stop_grace_period: 30s
     env_file:
       - path: ./backend/.env
         required: false
