@@ -373,6 +373,7 @@ sequenceDiagram
 
     D->>G: merge do PR dev → main
     G->>G: CI verde (ruff, pytest, vitest, build)
+    G->>G: smoke test das 3 imagens (#107)
     G->>R: push aws-prototype-api, -worker e -web com tag SHA
     D->>C: IMAGE_TAG=<sha> bash infra/scripts/18_deploy.sh
     C->>P: put-parameter /proto2/prod/IMAGE_TAG
@@ -1041,7 +1042,7 @@ O fluxo completo em produção é validado manualmente na #89 (`docs/checklist_v
 - Fixtures novas: `media_factory` (#64, cria `MediaObject` com metadados); planejadas: `local_storage` (em `tmp_path`, #67), `memory_queue` (#71) e `other_user` (para os testes de isolamento). Nenhuma mídia grande é commitada: as amostras são geradas pelos próprios testes.
 - Nomes: `test_<acao>_<cenario>_<resultado esperado>`, ex.: `test_start_upload_over_quota_returns_413`.
 - Cobertura mínima: **70%** no backend (`pytest --cov=app --cov-fail-under=70`), mantida na sprint 2.
-- CI (`.github/workflows/ci.yml`): **Backend** (`ruff check`, `ruff format --check`, `pytest` com cobertura; FFmpeg instalado por `apt` a partir da #73) e **Frontend** (ESLint, Prettier, Vitest, `tsc` + build). PR com CI vermelho não é mergeado.
+- CI (`.github/workflows/ci.yml`): **Backend** (`ruff check`, `ruff format --check`, `pytest` com cobertura; FFmpeg instalado por `apt` a partir da #73) e **Frontend** (ESLint, Prettier, Vitest, `tsc` + build). PR com CI vermelho não é mergeado. O `images.yml` também roda nos PRs: constrói as três imagens e faz o smoke test delas, sem publicar (seção 9.1, #107).
 
 ### 6.4 Teste de carga e RNFs (planejado, #88)
 
@@ -1683,7 +1684,17 @@ Por que não escalar pela CPU: um único job de FFmpeg já leva a CPU a 100% e c
 
 > **Ao atualizar o `uv.lock` (`uv lock --upgrade`):** enquanto o FastAPI não for compatível com o `opentelemetry-api` 1.46, restrinja a versão (`uv lock --upgrade` com `"opentelemetry-api<1.46"` nas dependências do `pyproject.toml`) e confira `/api/health` com `docker compose up --build`, não só os testes.
 
-O workflow usa o `GITHUB_TOKEN` com `packages: write`; nenhuma credencial AWS fica no GitHub. Os pacotes são públicos, como o repositório (ADR-007): as instâncias fazem `docker pull` sem login. Se o GHCR criar um pacote como privado na primeira publicação, a dona do repositório muda a visibilidade em *Package settings → Change visibility*.
+**Smoke test antes de publicar (#107):** o `ci.yml` testa o código, não a imagem, e foi assim que o 500 acima passou com o CI verde. O `images.yml` tem dois jobs. O **smoke** constrói cada imagem com `load: true` (sem push) e a roda com o [`.github/scripts/smoke-test.sh`](../.github/scripts/smoke-test.sh), sem banco, fila nem S3:
+
+| Imagem | Como sobe | O que confere |
+|---|---|---|
+| `api` | `RUN_MIGRATIONS=0` (sem banco, o Alembic derrubaria o container) | `GET /api/health/live` → 200 `{"status":"ok"}`; qualquer outro status falha na hora |
+| `worker` | fila em memória (padrão) | `Worker pronto` no log, `ffprobe` presente e `docker stop` → código de saída 0 (o SIGTERM é tratado, #72) |
+| `web` | `--add-host api:127.0.0.1` (sem resolver o host do `proxy_pass` o Nginx não inicia) | `GET /` → 200 e `nginx -t` dentro do container, com a configuração que o `40-https.sh` ativou ao iniciar |
+
+O **publish** só roda em `push` e `workflow_dispatch`, depois que as três imagens passaram, e reaproveita o cache `gha` do smoke (as camadas não são reconstruídas). Se uma imagem falhar, **nenhuma das três é publicada**, nem com o SHA nem com o nome da branch: todo SHA no GHCR tem as três imagens, que o deploy usa com o mesmo `IMAGE_TAG`. Em `pull_request` roda só o smoke, sem login no GHCR. Para rodar o smoke test localmente: `docker build -t smoke-api --target api backend && bash .github/scripts/smoke-test.sh api smoke-api` (o mesmo para `worker` e `web`, este com `frontend` como contexto).
+
+O workflow usa o `GITHUB_TOKEN` com `packages: write` só no job publish; nenhuma credencial AWS fica no GitHub. Os pacotes são públicos, como o repositório (ADR-007): as instâncias fazem `docker pull` sem login. Se o GHCR criar um pacote como privado na primeira publicação, a dona do repositório muda a visibilidade em *Package settings → Change visibility*.
 
 **Arquivos Compose:**
 
