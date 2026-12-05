@@ -61,7 +61,9 @@ jobs:
         run: bash .github/scripts/smoke-test.sh ${{ matrix.name }} aws-prototype-${{ matrix.name }}:smoke
 
   publish:
-    name: Publica ${{ matrix.name }}
+    # Sem ${{ matrix.name }} no nome: num job pulado (todo PR) a matriz não é expandida e
+    # o GitHub mostraria a expressão crua. Rodando, aparece "Publica no GHCR (api, ...)"
+    name: Publica no GHCR
     needs: smoke
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
