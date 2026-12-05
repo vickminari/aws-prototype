@@ -332,7 +332,7 @@ sequenceDiagram
     Note over B: Enquanto o status não for ready ou failed, a tela consulta GET /api/files/{id} a cada 5 s
 ```
 
-### 2.5 Processamento de vídeo pelo worker (planejado, #72, #73, #86)
+### 2.5 Processamento de vídeo pelo worker (#72 e #73; escala planejada, #86)
 
 ```mermaid
 sequenceDiagram
@@ -488,7 +488,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   │   ├── auth_cookies.py, auth_session.py, csrf_http.py
 │   │   ├── worker/               # (sprint 2) ponto de entrada do worker: python -m app.worker
 │   │   │   ├── __main__.py       # lê config, instala o tratamento de SIGTERM, chama o runner
-│   │   │   └── runner.py         # laço de consumo: receber, despachar ao service, apagar a mensagem (#72; na #71 só espera a parada)
+│   │   │   └── runner.py         # laço de consumo: receber, despachar ao service, apagar a mensagem; heartbeat (#72)
 │   │   └── dependencies.py       # get_db, get_current_user, get_storage, get_queue (sprint 2), require_csrf
 │   ├── alembic/                  # migrações (env.py com advisory lock no PostgreSQL, sprint 2)
 │   ├── tests/
@@ -598,7 +598,7 @@ A API não renderiza HTML; por isso a **View** do backend é a camada de **schem
 
 **Regras de dependência:** `controllers → services → models`; `worker → services`; `services → services/processing`, `services/storage`, `services/queue` e `core`; `schemas` são usados por controllers (e podem ser recebidos por services como DTO). Nunca no sentido contrário.
 
-**Quem orquestra o processamento** (planejado, #72): `services/processing_service.py` recebe `(db, storage, file_id)`, baixa o original para um diretório temporário, chama `processing/video.py` ou `processing/audio.py`, envia miniatura e versões ao storage, grava metadados e variantes e atualiza o status. O worker só chama `processing_service.process_job(...)`. A imagem é orquestrada pelo `upload_service.complete_upload` (#69), que chama `processing/images.py`.
+**Quem orquestra o processamento** (#72): `services/processing_service.py` recebe `(db, storage, file_id, settings)`, baixa o original para um diretório temporário, chama `processing/video.py` ou `processing/audio.py`, envia miniatura e versões ao storage, grava metadados e variantes e atualiza o status. O worker só chama `processing_service.process_job(...)`. A imagem é orquestrada pelo `upload_service.complete_upload` (#69), que chama `processing/images.py`.
 
 **Acesso a dados:** não há camada Repository separada; os services usam a `Session` do SQLAlchemy diretamente. Se um service crescer demais, extrair queries para `models/` como métodos de classe.
 
@@ -899,7 +899,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 - Datas sempre em UTC no banco; o frontend formata para `America/Fortaleza`.
 - Estilo: `ruff check` e `ruff format` sem erros (o CI bloqueia).
 
-### 5.10 Fila de processamento (#71) e worker (planejado, #72)
+### 5.10 Fila de processamento (#71) e worker (#72)
 
 **Interface `QueueService`** (`services/queue/base.py`), no mesmo padrão do storage:
 
@@ -920,19 +920,19 @@ Implementações: `SqsQueueService` (boto3; usa `AWS_ENDPOINT_URL` para falar co
 
 `media_type` é `video` ou `audio` (imagens não passam pela fila). A mensagem não carrega dados do usuário nem chaves do S3: o worker lê tudo do banco a partir do `file_id`.
 
-**Worker** (`python -m app.worker`; pacote `app/worker/`). Na #71 ele é provisório: cria a fila, espera o `SIGTERM` e **não** recebe mensagens (receber sem apagar mandaria cada job para a DLQ). O comportamento abaixo chega na #72:
+**Worker** (`python -m app.worker`; pacote `app/worker/`: `__main__.py` monta o worker e liga os sinais; `runner.py` tem o laço). Ele é um ponto de entrada fino, como um controller: as decisões sobre a mensagem ficam no `runner.Worker`, e o job, no `processing_service`:
 
 1. Laço de long polling (20 s), uma mensagem por vez.
-2. Para cada mensagem: abre uma sessão do banco e chama `processing_service.process_job(db, storage, file_id)`.
-3. **Idempotência:** o service só processa se `UPDATE ... SET status = 'processing', attempts = attempts + 1 WHERE id = :id AND status IN ('queued', 'processing')` afetar uma linha; arquivo já `ready`, `failed` ou excluído → a mensagem é apagada sem fazer nada. Chaves do S3 determinísticas e `UNIQUE(media_id, label)` permitem repetir um job sem duplicar nada.
-4. **Heartbeat:** a cada 10 min de processamento, `extend_visibility` (o visibility timeout da fila é de 30 min, seção 8.12).
+2. Para cada mensagem: abre uma sessão do banco e chama `processing_service.process_job(db, storage, file_id, settings)`. Corpo sem `file_id` UUID → a mensagem é descartada. O log cita o `file_id` e o número do recebimento.
+3. **Idempotência:** o service só processa se `UPDATE ... SET status = 'processing', attempts = attempts + 1 WHERE id = :id AND status IN ('queued', 'processing')` afetar uma linha; arquivo já `ready`, `failed` ou excluído → a mensagem é apagada sem fazer nada. Chaves do S3 determinísticas e `UNIQUE(media_id, label)` permitem repetir um job sem duplicar nada: ao gravar, as versões e os metadados anteriores são trocados. O job usa três transações curtas (reservar; processar sem transação aberta; gravar com `SELECT ... FOR UPDATE`), para não segurar o banco durante o FFmpeg. Arquivo excluído durante o job → o que foi enviado ao storage é apagado; concluído por outro worker (entrega repetida) → nada é apagado, pois as chaves são as mesmas.
+4. **Heartbeat:** uma thread chama `extend_visibility(msg, 1800)` a cada 10 min enquanto o job roda (o visibility timeout da fila é de 30 min, seção 8.12) e para no fim do job.
 5. **Sucesso:** status `ready`, `processed_at`, e a mensagem é apagada.
 6. **Erro permanente** (arquivo corrompido → `INVALID_MEDIA`; vídeo longo demais → `VIDEO_TOO_LONG`): status `failed` e a mensagem é apagada, sem retentativa.
 7. **Erro transitório** (S3, banco, timeout): a mensagem **não** é apagada e volta após o visibility timeout. Quando `receive_count` chega a 3, o worker marca `failed` (`PROCESSING_ERROR`) antes de desistir; a política de redrive move a mensagem para a `proto2-media-jobs-dlq`.
-8. **`SIGTERM`** (scale-in do ASG ou deploy): para de receber mensagens; se houver um job em andamento, chama `extend_visibility(msg, 0)` para devolvê-lo à fila na hora e encerra. O próximo worker refaz o job do início.
+8. **`SIGTERM`** (scale-in do ASG ou deploy): para de receber mensagens; se houver um job em andamento, o tratamento do sinal o interrompe (`JobInterrupted`, que herda de `BaseException`; o `subprocess.run` encerra o FFmpeg junto), chama `extend_visibility(msg, 0)` para devolvê-lo à fila na hora e encerra. O próximo worker refaz o job do início; a interrupção pode cair em qualquer ponto do job, o que é seguro pela idempotência do item 3. Parado no long polling, o worker só vê o sinal quando o `receive` volta (até 20 s): por isso o `stop_grace_period` é de 30 s no compose de dev e de 60 s nas instâncias (#87).
 9. Diretório temporário por job, sempre apagado no fim; processo como usuário sem privilégios no container.
 
-**Dev local:** o `docker-compose.yml` tem o `elasticmq` (`softwaremill/elasticmq-native:1.7.1`, porta 9324; a `proto2-media-jobs` e a DLQ, com os atributos da seção 8.12, declaradas em `infra/dev/elasticmq.conf`), o serviço `worker` (target `worker`, `RUN_MIGRATIONS=0`) e um volume `media` compartilhado entre `api` e `worker` (storage local). A `api` e o `worker` recebem a configuração da fila e credenciais fictícias pelo próprio compose. A imagem `-native` não tem interface web; como inspecionar as filas está no `backend/README.md`.
+**Dev local:** o `docker-compose.yml` tem o `elasticmq` (`softwaremill/elasticmq-native:1.7.1`, porta 9324; a `proto2-media-jobs` e a DLQ, com os atributos da seção 8.12, declaradas em `infra/dev/elasticmq.conf`), o serviço `worker` (target `worker`, `RUN_MIGRATIONS=0`, `stop_grace_period: 30s`, sem hot reload) e um volume `media` compartilhado entre `api` e `worker` (storage local). A `api` e o `worker` recebem a configuração da fila e credenciais fictícias pelo próprio compose. A imagem `-native` não tem interface web; como inspecionar as filas está no `backend/README.md`.
 
 ### 5.11 Processamento de mídia por tipo (planejado, #68, #73 e #74)
 
@@ -1027,7 +1027,7 @@ Essa sequência de commits fica visível no histórico (por isso o merge **não*
 | `services/storage/s3.py`, `services/queue/sqs.py` (sprint 2) | Unitário | `moto[s3,sqs]`: POST pré-assinado, HEAD, leitura parcial, `delete_many`, URLs; publicar, receber, apagar, estender visibilidade |
 | `upload_service` (sprint 2) | Unitário com banco | 99 MB + 2 MB → `QuotaExceededError`; reserva e devolução; magic bytes diferentes do declarado → `UnsupportedFileError` e cota devolvida; `complete` repetido → `UploadNotPendingError`; objeto ausente → `UploadMissingError`; abandonados liberados |
 | `file_service` (sprint 2) | Unitário com banco | Pesquisa sem acento em nome, descrição e tags; filtro por tipo; combinação tipo + texto; paginação e ordenação; exclusão apaga derivados e devolve a cota |
-| `worker/runner.py` + `processing_service` (sprint 2) | Unitário | Com `InMemoryQueueService` e storage falso: sucesso apaga a mensagem; erro transitório não apaga; 3º recebimento → `failed`; `VIDEO_TOO_LONG` não volta à fila; job repetido não duplica versões; `SIGTERM` devolve a mensagem |
+| `worker/runner.py` + `processing_service` (sprint 2) | Unitário | Com `InMemoryQueueService` (relógio controlado), `LocalStorageService` em pasta temporária e processadores falsos: sucesso apaga a mensagem; erro transitório não apaga; 3º recebimento → `failed`; `VIDEO_TOO_LONG` não volta à fila; job repetido não duplica versões; heartbeat; `SIGTERM` real devolve a mensagem. `test_worker_ffmpeg.py` repete de ponta a ponta com FFmpeg de verdade (marcador `ffmpeg`), inclusive o `SIGTERM` no meio da transcodificação |
 | `controllers/` | Integração | `TestClient` + override de `get_db`, `get_storage` e `get_queue`; status HTTP, formato da resposta, autenticação, cookies e CSRF |
 | Isolamento entre usuários (sprint 2) | Integração | Usuário B tenta `GET`, `PATCH`, `DELETE` e `complete` de um arquivo do usuário A → **404**; a listagem de B nunca mostra itens de A (RNF-07) |
 | Fluxo de sessão | Integração | Pré-sessão CSRF → login real (cookie) → `/me` → escritas → logout → cookie copiado rejeitado |

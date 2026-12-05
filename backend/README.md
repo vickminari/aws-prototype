@@ -291,9 +291,9 @@ Services puros em `services/processing/` (recebem caminhos e não acessam S3, fi
 | `SqsQueueService` (`sqs`) | compose de dev (ElasticMQ) e produção (SQS) | boto3 com long polling; `receive_count` vem de `ApproximateReceiveCount` |
 
 O upload de vídeo e áudio publica `{"file_id", "media_type", "requested_at"}` depois do
-commit no banco. O worker (`python -m app.worker`) por enquanto só sobe e espera o `SIGTERM`:
-ele **não** consome a fila (o consumo chega na #72), então as mensagens publicadas ficam
-paradas na `proto2-media-jobs`.
+commit no banco; o worker consome a mensagem (ver [Worker](#worker-de-processamento-sprint-2-72)).
+Sem Docker (`QUEUE_BACKEND=memory`), a fila fica dentro do processo da API e nada a consome:
+o arquivo fica `queued`.
 
 **Fila local (ElasticMQ):** o `docker-compose.yml` sobe a `softwaremill/elasticmq-native`
 na porta 9324, com a `proto2-media-jobs` (visibilidade de 1800 s, long polling de 20 s,
@@ -338,6 +338,48 @@ Cuidados:
   `STORAGE_BACKEND=local`; para testar com S3 de verdade, rode sem essas variáveis.
 - A `api` e o `worker` compartilham o volume `media` (`/app/media`), para o worker ler os
   originais gravados pelo storage local. `docker compose down -v` apaga esse volume e o banco.
+
+### Worker de processamento (sprint 2, #72)
+
+`python -m app.worker` (serviço `worker` do compose, imagem com FFmpeg) consome a
+`proto2-media-jobs` uma mensagem por vez e chama `processing_service.process_job`, que leva o
+vídeo ou o áudio de `queued` a `ready` (ou `failed`). Regras completas na ARQ §5.10:
+
+| Situação | Arquivo | Mensagem |
+|---|---|---|
+| Sucesso | `ready`, com metadados, miniatura e versões | apagada |
+| `INVALID_MEDIA` ou `VIDEO_TOO_LONG` | `failed` | apagada |
+| Erro transitório (S3, banco, FFmpeg) | continua `processing` | volta após 30 min (visibility timeout) |
+| Erro transitório no 3º recebimento | `failed` (`PROCESSING_ERROR`) | vai para a DLQ |
+| Arquivo já pronto, com falha ou excluído | — | apagada |
+| `SIGTERM` durante o job | continua `processing` | devolvida na hora para outro worker |
+
+Acompanhar um job no compose:
+
+```bash
+docker compose logs -f worker        # "Job do arquivo <file_id> (recebimento 1 de 3)" ... "concluído: ready"
+docker compose up -d --build worker  # o worker não tem hot reload: rebuild depois de mudar o código
+```
+
+O upload pelo frontend é a #76; até lá, o fluxo pode ser feito pela API (Swagger em
+`/api/docs`): `POST /api/files/uploads` → enviar `fields` + arquivo para a `url` devolvida →
+`POST /api/files/{id}/complete` (202 `queued`) → `GET /api/files/{id}` até `ready`.
+
+#### Testes com FFmpeg pelo Docker
+
+Sem FFmpeg instalado, os testes marcados `ffmpeg` são pulados. Para rodá-los sem instalar nada,
+use um container descartável com Python 3.12 e o FFmpeg do Debian (o mesmo da imagem do
+worker). Na **raiz** do repositório (os testes do script S3 usam `infra/`):
+
+```bash
+docker run --rm -v "$PWD":/repo -w /repo/backend \
+  -e UV_PROJECT_ENVIRONMENT=/tmp/venv -e UV_LINK_MODE=copy python:3.12-slim sh -c "\
+  apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null && \
+  pip install -q --root-user-action=ignore uv==0.13.6 && uv sync -q --locked --extra dev && \
+  uv run --no-sync pytest -q"          # ou: pytest -m ffmpeg, só os de FFmpeg
+```
+
+O venv do container fica em `/tmp/venv`, sem tocar no `.venv` local.
 
 ### Migrações (Alembic)
 
