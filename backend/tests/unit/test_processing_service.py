@@ -369,3 +369,27 @@ def test_mark_failed_does_not_touch_ready_or_missing_files(db_session, storage, 
     assert processing_service.mark_failed(db_session, media.id, "PROCESSING_ERROR") is False
     assert processing_service.mark_failed(db_session, uuid4(), "PROCESSING_ERROR") is False
     assert reload(db_session, media.id).status == "ready"
+
+
+def test_job_finished_by_another_worker_keeps_its_files(db_session, engine, storage, queued_media):
+    media = queued_media("video")
+    media_id, owner_id = media.id, media.owner_id
+
+    class ConcurrentProcessor(FakeVideoProcessor):
+        """Entrega repetida: outro worker conclui o mesmo arquivo enquanto este processa."""
+
+        def __call__(self, input_path, output_dir, *, max_duration_seconds):
+            result = super().__call__(
+                input_path, output_dir, max_duration_seconds=max_duration_seconds
+            )
+            with Session(engine) as other:
+                other.get(MediaObject, media_id).status = "ready"
+                other.commit()
+            return result
+
+    result = run_job(db_session, storage, media_id, video=ConcurrentProcessor())
+
+    assert result == "skipped"
+    assert reload(db_session, media_id).status == "ready"
+    # As chaves são determinísticas: os arquivos são os mesmos do outro worker
+    assert stored(storage, f"users/{owner_id}/videos/{media_id}/720p.mp4") == b"mp4-720p"
