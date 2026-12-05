@@ -1,28 +1,73 @@
 # Imagens de produção (ADR-025, #65): as instâncias dos ASGs só baixam imagens prontas do
 # GHCR, nada é construído na EC2. Cada push na main ou na dev publica api, worker e web com
 # a tag = SHA do commit (o IMAGE_TAG do deploy, #87) e a tag = nome da branch (ADR-031).
-# O CI dos PRs continua só no ci.yml.
+#
+# Smoke test antes de publicar (#107): o job "smoke" constrói cada imagem, carrega no Docker
+# do runner e a roda (.github/scripts/smoke-test.sh). O job "publish" só começa se as três
+# passarem, e reaproveita o cache das camadas: nada é reconstruído. Se uma imagem falhar,
+# nenhuma das três é publicada, nem com o SHA nem com o nome da branch; assim um SHA no GHCR
+# sempre tem as três imagens, como o deploy espera. Em pull_request roda só o smoke.
 name: Images
 
 on:
   push:
     branches: [main, dev]
+  pull_request:
   workflow_dispatch:
 
-# Pushes seguidos na mesma branch entram na fila em vez de cancelar: todo SHA da main e da
-# dev precisa ter imagem, porque qualquer um pode ser implantado
+# Em PR, um push novo cancela a execução anterior. Na main e na dev, pushes seguidos entram
+# na fila: todo SHA precisa ter imagem, porque qualquer um pode ser implantado
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  image:
-    name: Imagem ${{ matrix.name }}
+  smoke:
+    name: Smoke test ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            context: backend
+            target: api
+          - name: worker
+            context: backend
+            target: worker
+          - name: web
+            context: frontend
+            target: ""
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      # load: a imagem vai para o Docker do runner, sem push. O cache das camadas fica no
+      # GitHub Actions (type=gha), separado por imagem, e é o que o job publish reaproveita
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          target: ${{ matrix.target }}
+          load: true
+          tags: aws-prototype-${{ matrix.name }}:smoke
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+
+      - name: Smoke test
+        run: bash .github/scripts/smoke-test.sh ${{ matrix.name }} aws-prototype-${{ matrix.name }}:smoke
+
+  publish:
+    name: Publica ${{ matrix.name }}
+    needs: smoke
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -57,6 +102,7 @@ jobs:
             type=sha,format=long,prefix=
             type=ref,event=branch
 
+      # Mesmo contexto, target e cache do job smoke: as camadas vêm do cache, sem rebuild
       - uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
@@ -64,9 +110,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # Cache das camadas no GitHub Actions, separado por imagem
           cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,scope=${{ matrix.name }},mode=max
 
       - name: Resumo
         run: |
