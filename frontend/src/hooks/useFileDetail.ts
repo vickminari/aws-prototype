@@ -30,7 +30,9 @@ export function useFileDetail(fileId: string) {
       })
       .catch((reason: unknown) => {
         if (request === lastRequest.current) {
-          setError(getApiError(reason).status === 404 ? 'not_found' : 'failed')
+          // 422: o id da URL nem é um UUID; para o usuário, é o mesmo que não existir
+          const { status } = getApiError(reason)
+          setError(status === 404 || status === 422 ? 'not_found' : 'failed')
         }
       })
       .finally(() => {
