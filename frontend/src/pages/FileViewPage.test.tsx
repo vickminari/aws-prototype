@@ -254,6 +254,19 @@ describe('FileViewPage', () => {
       )
     })
 
+    it('id inválido na URL (422) também é "Arquivo não encontrado"', async () => {
+      vi.mocked(mediaService.getFile).mockRejectedValue(
+        makeApiError(422, {
+          detail: [{ loc: ['path', 'file_id'], msg: 'Input should be a valid UUID' }],
+        }),
+      )
+      renderFile('nao-e-uuid')
+
+      expect(
+        await screen.findByRole('heading', { name: 'Arquivo não encontrado' }),
+      ).toBeInTheDocument()
+    })
+
     it('outro erro mostra a mensagem e tenta de novo', async () => {
       vi.mocked(mediaService.getFile)
         .mockRejectedValueOnce(new Error('Network Error'))
