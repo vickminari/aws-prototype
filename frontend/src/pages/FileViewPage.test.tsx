@@ -46,7 +46,7 @@ function makeImage(overrides: Partial<FileDetail> = {}): FileDetail {
       camera_make: 'Canon',
       camera_model: 'EOS R6',
       taken_at: '2026-11-20T10:00:00Z',
-      exposure_time: '1/250',
+      exposure_time: '0.004',
       f_number: 2.8,
       iso: 100,
       gps_lat: -5.08921,

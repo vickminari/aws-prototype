@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   formatBitrate,
   formatChannels,
+  formatExposure,
   formatFps,
   formatSampleRate,
   processingErrorMessage,
@@ -22,6 +23,14 @@ describe('formatMedia', () => {
     expect(formatChannels(1)).toBe('Mono')
     expect(formatChannels(2)).toBe('Estéreo')
     expect(formatChannels(6)).toBe('6 canais')
+  })
+
+  it('formata a exposição como fração de segundo', () => {
+    expect(formatExposure('0.004')).toBe('1/250 s')
+    expect(formatExposure('0.0333')).toBe('1/30 s')
+    expect(formatExposure('1/125')).toBe('1/125 s')
+    expect(formatExposure('2')).toBe('2 s')
+    expect(formatExposure('0.5')).toBe('0,5 s')
   })
 
   it('formata os quadros por segundo', () => {
