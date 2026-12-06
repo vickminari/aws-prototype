@@ -70,15 +70,16 @@ src/
 ├── routes/               router.tsx (rotas), ProtectedRoute e PublicOnlyRoute
 ├── pages/                Uma página por rota
 ├── layouts/              AuthLayout (login/cadastro) e DashboardLayout (sidebar + topbar)
-├── components/ui/        Componentes visuais base: Button, Input, Card, Spinner, Avatar
+├── components/ui/        Componentes visuais base: Button, Input, Card, Spinner, Avatar e ConfirmDialog
 ├── components/           ThemeToggle (switch de tema), PageLoader e PlaceholderPage
 ├── components/forms/     FormField (label, ajuda e erro para controles que não são o Input) e PasswordRules
 ├── components/profile/   AvatarUploader (foto de perfil) e ProfileForm (dados do perfil)
 ├── components/drive/     Meu Drive: FileGrid, FileCard, StatusBadge, MediaTypeIcon e EmptyState
+├── components/file/      Visualização do arquivo: FilePreview, FileProperties, FileEditForm e TagInput
 ├── contexts/             AuthContext.tsx (AuthProvider: mantém a sessão)
-├── hooks/                useAuth (hook, tipo e contexto da sessão), useTheme (tema claro/escuro) e useFiles (lista do Drive + polling)
+├── hooks/                useAuth (hook, tipo e contexto da sessão), useTheme (tema claro/escuro), useFiles (lista do Drive + polling) e useFileDetail (detalhe do arquivo + polling)
 ├── services/             Chamadas HTTP: api.ts (axios + CSRF + 401), authService, userService
-├── schemas/              Schemas Zod dos formulários (authSchemas.ts, profileSchemas.ts)
+├── schemas/              Schemas Zod dos formulários (authSchemas.ts, profileSchemas.ts, fileSchemas.ts)
 ├── types/                Tipos espelhando os schemas da API (user.ts)
 ├── utils/                Funções puras: apiError.ts (lê erros da API) e formatDate.ts (datas)
 └── test/                 Configuração e utilitários dos testes (setup.ts, auth.ts, apiError.ts)
@@ -86,15 +87,16 @@ src/
 
 ### Rotas (ARQ §7.3)
 
-| Rota                  | Acesso       | Página                   | Issue que implementa |
-| --------------------- | ------------ | ------------------------ | -------------------- |
-| `/login`              | só deslogado | `LoginPage`              | #13                  |
-| `/register`           | só deslogado | `RegisterPage`           | #13                  |
-| `/dashboard`          | protegida    | `DrivePage` (Meu Drive)  | #75                  |
-| `/dashboard/profile`  | protegida    | `ProfilePage`            | #15                  |
-| `/dashboard/password` | protegida    | `ChangePasswordPage`     | #16                  |
-| `/`                   | —            | `/dashboard` ou `/login` | #12                  |
-| `*`                   | —            | `NotFoundPage`           | #14                  |
+| Rota                   | Acesso       | Página                   | Issue que implementa |
+| ---------------------- | ------------ | ------------------------ | -------------------- |
+| `/login`               | só deslogado | `LoginPage`              | #13                  |
+| `/register`            | só deslogado | `RegisterPage`           | #13                  |
+| `/dashboard`           | protegida    | `DrivePage` (Meu Drive)  | #75                  |
+| `/dashboard/files/:id` | protegida    | `FileViewPage`           | #77                  |
+| `/dashboard/profile`   | protegida    | `ProfilePage`            | #15                  |
+| `/dashboard/password`  | protegida    | `ChangePasswordPage`     | #16                  |
+| `/`                    | —            | `/dashboard` ou `/login` | #12                  |
+| `*`                    | —            | `NotFoundPage`           | #14                  |
 
 Rotas "só deslogado" ficam dentro de `PublicOnlyRoute` (com sessão → `/dashboard`); rotas protegidas, dentro de `ProtectedRoute` (sem sessão → `/login`). Nova página do dashboard? Adicione-a nos `children` do `DashboardLayout` em [`router.tsx`](src/routes/router.tsx): ela já aparece com a sidebar e a topbar.
 
@@ -110,6 +112,17 @@ A [`DrivePage`](src/pages/DrivePage.tsx) lista os arquivos do usuário em cartõ
 - enquanto algum item estiver `queued`/`processing` (selo "Processando"), busca de novo as páginas carregadas a cada 5 s (`POLL_INTERVAL_MS`), menos com a aba oculta, e para quando todos ficam `ready` ou `failed` (selo "Falhou").
 
 Trocar filtro, busca ou ordem recomeça a lista (a página troca a `key` do componente da lista). Durações usam `formatDuration(segundos)` de [`utils/formatDuration.ts`](src/utils/formatDuration.ts) (ex.: `65` → `"1:05"`).
+
+### Visualização do arquivo
+
+A [`FileViewPage`](src/pages/FileViewPage.tsx) (`/dashboard/files/:id`) mostra:
+
+- a prévia (`FilePreview`): imagem em `<img>` (SVG também), áudio em `<audio controls>` e vídeo num `<video>` provisório na `default_variant`, que a #78 troca pelo `VideoPlayer`; ou o aviso de "Processando…" / falha (motivo pelo `error_code`);
+- as propriedades de cada tipo (`FileProperties`), com unidades de [`utils/formatMedia.ts`](src/utils/formatMedia.ts) (kbps, kHz, fps, mono/estéreo);
+- a edição (`FileEditForm`, RHF + Zod de [`schemas/fileSchemas.ts`](src/schemas/fileSchemas.ts)): nome, descrição, tags em chips (`TagInput`, até 10) e gênero (só áudio e vídeo); envia só os campos alterados;
+- **Baixar** (`download_url`, com o nome original) e **Excluir** (`ConfirmDialog`; depois atualiza a cota e volta ao Drive).
+
+O detalhe vem do hook [`useFileDetail`](src/hooks/useFileDetail.ts): enquanto o arquivo está `queued`/`processing`, ele busca de novo a cada 5 s (fora com a aba oculta) e para em `ready` ou `failed`. Essa atualização automática é um item da #78 feito na #77; o player pode usar o mesmo hook.
 
 Datas da API chegam em UTC; exiba com `formatDate(iso)` de [`utils/formatDate.ts`](src/utils/formatDate.ts), que usa o fuso `America/Fortaleza` (ex.: `"7 de novembro de 2026"`).
 
