@@ -144,7 +144,7 @@ O CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) roda os mesmos com
 
 ### Imagens Docker (GHCR)
 
-Cada push na `main` ou na `dev` também roda o workflow [`images.yml`](.github/workflows/images.yml), que publica três imagens públicas no GitHub Container Registry (ADR-025). Elas aparecem em **Packages**, na página do repositório:
+Cada push na `main` ou na `dev` também roda o workflow [`images.yml`](.github/workflows/images.yml), que publica três imagens públicas no GitHub Container Registry (ADR-025). Antes de publicar, ele roda cada imagem e faz um smoke test ([`smoke-test.sh`](.github/scripts/smoke-test.sh), #107); se uma falhar, nenhuma é publicada. Nos PRs roda só o smoke test. As imagens aparecem em **Packages**, na página do repositório:
 
 | Imagem | Origem |
 |---|---|
