@@ -1,4 +1,5 @@
 import { useEffect, useId, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Button } from './Button.tsx'
 
 interface ConfirmDialogProps {
@@ -13,7 +14,8 @@ interface ConfirmDialogProps {
 
 /**
  * Janela de confirmação para ações destrutivas (ex.: excluir). Monte só quando aberta.
- * Fecha com Esc ou "Cancelar"; o foco começa no "Cancelar", a opção segura.
+ * Fecha com Esc ou "Cancelar"; o foco começa no "Cancelar", a opção segura. Vai direto no
+ * `<body>` (portal): dentro de um elemento animado (`page-enter`), o `fixed` cobriria só ele.
  */
 export function ConfirmDialog({
   title,
@@ -33,7 +35,7 @@ export function ConfirmDialog({
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [onCancel, isConfirming])
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
       <div
         role="dialog"
@@ -54,6 +56,7 @@ export function ConfirmDialog({
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

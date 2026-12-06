@@ -79,7 +79,8 @@ function videoRows(video: VideoMetadataRead, file: FileDetail): Row[] {
     ['Codec de vídeo', video.video_codec],
     ['Codec de áudio', video.audio_codec],
     ['Taxa de bits', video.bitrate !== null ? formatBitrate(video.bitrate) : null],
-    ['Contêiner', video.container],
+    // O ffprobe lista os formatos da família, ex.: "mov,mp4,m4a,3gp,3g2,mj2"
+    ['Contêiner', video.container?.split(',').join(', ') ?? null],
     ['Versões', file.variants.length ? file.variants.map((item) => item.label).join(', ') : null],
   ]
 }

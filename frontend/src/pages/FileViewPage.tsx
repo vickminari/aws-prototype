@@ -115,7 +115,10 @@ function FileView({ fileId }: { fileId: string }) {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <FilePreview file={file} />
+        {/* A prévia tem a altura do conteúdo e acompanha a rolagem no desktop */}
+        <div className="min-w-0 lg:sticky lg:top-8 lg:self-start">
+          <FilePreview file={file} />
+        </div>
         <div className="flex flex-col gap-6">
           <FileProperties file={file} />
           <FileEditForm file={file} onSaved={replaceFile} />
