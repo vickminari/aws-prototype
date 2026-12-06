@@ -24,6 +24,17 @@ export function formatFps(fps: number): string {
   return `${decimalFormatter.format(fps)} fps`
 }
 
+/**
+ * Tempo de exposição do EXIF (a API envia em segundos, ex.: `"0.004"`), como nas câmeras:
+ * abaixo de 0,5 s vira fração, ex.: `"0.004"` → `"1/250 s"`. Valor já em fração é mantido.
+ */
+export function formatExposure(seconds: string): string {
+  const value = Number(seconds)
+  if (!Number.isFinite(value) || value <= 0) return `${seconds} s`
+  if (value < 0.5) return `1/${Math.round(1 / value)} s`
+  return `${decimalFormatter.format(value)} s`
+}
+
 const PROCESSING_ERRORS: Record<string, string> = {
   VIDEO_TOO_LONG: 'O vídeo passa do limite de 10 minutos.',
   INVALID_MEDIA: 'O arquivo está corrompido ou não pôde ser lido.',

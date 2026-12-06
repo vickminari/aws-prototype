@@ -12,6 +12,7 @@ import { formatDuration } from '../../utils/formatDuration.ts'
 import {
   formatBitrate,
   formatChannels,
+  formatExposure,
   formatFps,
   formatSampleRate,
 } from '../../utils/formatMedia.ts'
@@ -35,12 +36,11 @@ function dimensions(width: number | null, height: number | null) {
 }
 
 function imageRows(image: ImageMetadataRead): Row[] {
+  // A API envia o DPI como número decimal (ex.: 300.0 ou 299.9998)
+  const dpiX = image.dpi_x !== null ? Math.round(image.dpi_x) : null
+  const dpiY = image.dpi_y !== null ? Math.round(image.dpi_y) : null
   const dpi =
-    image.dpi_x === null
-      ? null
-      : image.dpi_x === image.dpi_y
-        ? `${image.dpi_x} dpi`
-        : `${image.dpi_x} × ${image.dpi_y} dpi`
+    dpiX === null ? null : dpiX === dpiY || dpiY === null ? `${dpiX} dpi` : `${dpiX} × ${dpiY} dpi`
   const camera = [image.camera_make, image.camera_model].filter(Boolean).join(' ') || null
   const gps =
     image.gps_lat !== null && image.gps_lon !== null ? (
@@ -64,7 +64,7 @@ function imageRows(image: ImageMetadataRead): Row[] {
     ['Animada', image.is_animated ? 'Sim' : null],
     ['Câmera', camera],
     ['Data da foto', image.taken_at ? formatDate(image.taken_at) : null],
-    ['Exposição', image.exposure_time ? `${image.exposure_time} s` : null],
+    ['Exposição', image.exposure_time ? formatExposure(image.exposure_time) : null],
     ['Abertura', image.f_number !== null ? `f/${image.f_number}` : null],
     ['Sensibilidade', image.iso !== null ? `ISO ${image.iso}` : null],
     ['Localização', gps],
