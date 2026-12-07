@@ -1478,13 +1478,16 @@ Mensagens na DLQ indicam jobs que falharam três vezes; ficam para análise e n�
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "MidiaNoBucket",
+      "Sid": "GerenciarMidiaDoUsuario",
       "Effect": "Allow",
       "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
-      "Resource": [
-        "arn:aws:s3:::proto2-media-SUFIXO/users/*",
-        "arn:aws:s3:::proto2-media-SUFIXO/avatars/*"
-      ]
+      "Resource": "arn:aws:s3:::proto2-media-SUFIXO/users/*"
+    },
+    {
+      "Sid": "LerAvatares",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::proto2-media-SUFIXO/avatars/*"
     },
     {
       "Sid": "HeadDistingueObjetoInexistente",
@@ -1495,7 +1498,7 @@ Mensagens na DLQ indicam jobs que falharam três vezes; ficam para análise e n�
     {
       "Sid": "PublicarJobs",
       "Effect": "Allow",
-      "Action": ["sqs:SendMessage", "sqs:GetQueueAttributes"],
+      "Action": "sqs:SendMessage",
       "Resource": "arn:aws:sqs:REGION:ACCOUNT_ID:proto2-media-jobs"
     },
     {
@@ -1515,9 +1518,9 @@ Mensagens na DLQ indicam jobs que falharam três vezes; ficam para análise e n�
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "MidiaNoBucket",
+      "Sid": "GerenciarMidiaDoUsuario",
       "Effect": "Allow",
-      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Action": ["s3:GetObject", "s3:PutObject"],
       "Resource": "arn:aws:s3:::proto2-media-SUFIXO/users/*"
     },
     {
@@ -1556,7 +1559,7 @@ Notas:
 
 ### 8.14 Segredos e configuração da sprint 2 — `/proto2/` (planejado, #81)
 
-Todos `SecureString` (mesmo motivo do ADR-014). O `infra/ec2/load-env.sh` ganha `PARAM_PATH` (padrão `/proto2/prod/`) e é executado pelo user data de cada instância.
+Todos `SecureString` (mesmo motivo do ADR-014). O `infra/ec2/load-env.sh` usa `PARAM_PATH` (padrão `/proto2/prod/`) e grava `.env` na raiz do repositório em que está instalado. Para manter a proto1 durante a transição, o deploy informa explicitamente `PARAM_PATH=/proto1/prod/`.
 
 | Parâmetro | Origem do valor |
 |---|---|
