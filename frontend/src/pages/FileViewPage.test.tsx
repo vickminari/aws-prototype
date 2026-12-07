@@ -285,7 +285,7 @@ describe('FileViewPage', () => {
       )
       renderFile('vid-1')
 
-      expect(await screen.findByText('Processando…')).toBeInTheDocument()
+      expect(await screen.findByText('Gerando versões…')).toBeInTheDocument()
       expect(document.querySelector('video')).not.toBeInTheDocument()
     })
 
