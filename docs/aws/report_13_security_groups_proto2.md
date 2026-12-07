@@ -284,7 +284,7 @@ Os SGs da sprint 2 recebem `Name` pelo `tag_spec` (omitido na saída acima, que 
 
 | Verificação | Depende de | Situação |
 |---|---|---|
-| Acesso direto ao DNS do ALB pela internet bloqueado (timeout, porque o SG não aceita a origem) | ALB criado (#83) | Pendente |
+| Acesso direto ao DNS do ALB pela internet bloqueado (timeout, porque o SG não aceita a origem) | ALB criado (#83) | ✅ 2026-12-07: `curl` do CloudShell para `http://proto2-alb-516917016.us-east-2.elb.amazonaws.com/` sem resposta em 10 s (`HTTP 000`). Detalhes no [report 14](report_14_alb.md), seção 7 |
 | Instância do app conecta ao RDS na 5432 | ASG do app (#85) | Pendente |
 
 Os resultados entram nesta seção quando cada recurso existir, como foi feito com o teste de conexão do report 02.

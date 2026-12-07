@@ -1578,20 +1578,23 @@ Todos `SecureString` (mesmo motivo do ADR-014). O `infra/ec2/load-env.sh` usa `P
 | `/proto2/prod/IMAGE_TAG` | SHA da versão em produção; atualizado pelo `18_deploy.sh` (#87) |
 | `/proto2/infra/ORIGIN_VERIFY_SECRET` | `openssl rand -hex 32`. Criado pelo `12_iam_ssm.sh` (#81); o `14_alb.sh` (#83) o cria se ainda não existir. Lido só pelos scripts do ALB e da CloudFront, nunca pelas instâncias |
 
-### 8.15 Application Load Balancer (planejado, #83)
+### 8.15 Application Load Balancer
 
 [Report 14](aws/report_14_alb.md), script `infra/scripts/14_alb.sh`, responsável Thalys Yago.
 
 | Item | Valor |
 |---|---|
-| Nome | `proto2-alb`, internet-facing, IPv4 |
-| Subnets | `proto1-public-a` e `proto1-public-b` (o ALB exige 2 AZs) |
-| SG | `proto2-sg-alb` |
+| Nome | `proto2-alb`, internet-facing, IPv4 — `arn:aws:elasticloadbalancing:us-east-2:490711050705:loadbalancer/app/proto2-alb/aa5a51fb3028d613` |
+| DNS | `proto2-alb-516917016.us-east-2.elb.amazonaws.com` (origem da CloudFront, #84; acesso direto bloqueado pelo SG) |
+| Subnets | `proto1-public-a` (`subnet-020460f423e4aa900`) e `proto1-public-b` (`subnet-030019050f42c15e0`); o ALB exige 2 AZs |
+| SG | `proto2-sg-alb` (`sg-06c2cf301fb1fdb9b`) |
 | Listener | HTTP :80. Regra de prioridade 1: header `X-Origin-Verify` igual ao segredo → *forward* para `proto2-tg-app`. Ação padrão: resposta fixa **403** ("acesso direto não permitido") |
-| Target group | `proto2-tg-app`: HTTP :80, tipo `instance`, health check `GET /api/health/live` (intervalo 15 s, 2 sucessos, 3 falhas, código 200), deregistration delay 30 s, sem stickiness |
+| Target group | `proto2-tg-app` (`targetgroup/proto2-tg-app/4501e6a66fc351c1`): HTTP :80, tipo `instance`, health check `GET /api/health/live` (intervalo 15 s, 2 sucessos, 3 falhas, código 200), deregistration delay 30 s, sem stickiness |
 | Idle timeout | 60 s (padrão; o upload não passa pelo ALB) |
 
-O ALB só aceita a CloudFront por duas barreiras: o SG (prefix list) e o header secreto. O SG sozinho deixaria qualquer distribuição CloudFront, inclusive de terceiros, chegar ao ALB; o header garante que é a **nossa**.
+O ALB só aceita a CloudFront por duas barreiras: o SG (prefix list) e o header secreto. O SG sozinho deixaria qualquer distribuição CloudFront, inclusive de terceiros, chegar ao ALB; o header garante que é a **nossa**. Verificado no report 14: de fora da CloudFront, timeout; passando pelo SG sem o header, 403; com o header, a requisição é encaminhada ao target group.
+
+Atrás do ALB, o Nginx das instâncias roda no modo HTTP (sem certificado): no modo com certificado, `/api/health/live` receberia 301 e a instância nunca ficaria saudável.
 
 ### 8.16 CloudFront (planejado, #84)
 
