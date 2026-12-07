@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as mediaService from '../services/mediaService.ts'
 import type { FilePage, FileSummary } from '../types/media.ts'
+import { notifyFilesChanged } from '../utils/filesChanged.ts'
 import { DrivePage } from './DrivePage.tsx'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
@@ -214,6 +215,18 @@ describe('DrivePage', () => {
     await user.click(screen.getByRole('button', { name: 'Tentar de novo' }))
 
     expect(await screen.findByRole('link', { name: /praia\.jpg/ })).toBeInTheDocument()
+  })
+
+  it('um envio concluído atualiza a lista sem voltar ao carregando', async () => {
+    vi.mocked(mediaService.listFiles).mockResolvedValueOnce(makePage([]))
+    renderDrive()
+    expect(await screen.findByText(/Nenhum arquivo ainda/)).toBeInTheDocument()
+
+    vi.mocked(mediaService.listFiles).mockResolvedValueOnce(makePage([makeFile()]))
+    act(() => notifyFilesChanged())
+
+    expect(await screen.findByText('praia.jpg')).toBeInTheDocument()
+    expect(mediaService.listFiles).toHaveBeenCalledTimes(2)
   })
 
   it('clicar num cartão abre a página do arquivo', async () => {

@@ -1083,7 +1083,7 @@ Itens marcados com **(sprint 2)** são planejados; os nomes podem ser ajustados 
 ```
 frontend/src/
 ├── main.tsx
-├── App.tsx                    # providers (AuthProvider, UploadProvider, Toaster) + router
+├── App.tsx                    # providers (AuthProvider, Toaster) + router
 ├── index.css                  # Tailwind + variáveis do tema claro/escuro
 ├── routes/
 │   ├── router.tsx             # definição das rotas
@@ -1108,12 +1108,13 @@ frontend/src/
 ├── contexts/
 │   ├── AuthContext.tsx
 │   ├── StorageUsageContext.tsx # (sprint 2, #66) busca o uso da cota; montado no DashboardLayout
-│   └── UploadContext.tsx      # (sprint 2, #76) fila de envios exibida no painel "Enviando N itens"
+│   └── UploadContext.tsx      # (sprint 2, #76) fila de envios do painel "Enviando N itens"; montado no DashboardLayout
 ├── hooks/
 │   ├── useAuth.ts, useTheme.ts
 │   ├── useFiles.ts            # (sprint 2, #75) lista + polling enquanto houver item em processamento
 │   ├── useFileDetail.ts       # (sprint 2, #77) detalhe do arquivo + polling enquanto processa (item da #78)
-│   └── useStorageUsage.ts     # (sprint 2, #66) uso da cota + refresh() para upload e exclusão
+│   ├── useStorageUsage.ts     # (sprint 2, #66) uso da cota + refresh() para upload e exclusão
+│   └── useUploads.ts          # (sprint 2, #76) acesso à fila de envios (addFiles, uploads)
 ├── services/
 │   ├── api.ts                 # axios da API + interceptors (CSRF, 401, 403 CSRF_INVALID)
 │   ├── authService.ts, userService.ts
@@ -1128,7 +1129,9 @@ frontend/src/
     ├── formatBytes.ts         # (sprint 2, #66)
     ├── mediaType.ts           # (sprint 2, #66) rótulos dos tipos e leitura do ?type=
     ├── formatDuration.ts      # (sprint 2, #75)
-    └── formatMedia.ts         # (sprint 2, #77) kbps, kHz, fps, canais e motivo da falha
+    ├── formatMedia.ts         # (sprint 2, #77) kbps, kHz, fps, canais e motivo da falha
+    ├── uploadValidation.ts    # (sprint 2, #76) formato pela extensão, limite de 100 MB e cota livre
+    └── filesChanged.ts        # (sprint 2, #76) aviso de envio concluído para o useFiles recarregar a lista
 ```
 
 ### 7.3 Rotas
@@ -1184,20 +1187,20 @@ Os 10 arquivos da sprint 1 continuam no CI (`ProtectedRoute`, `LoginPage`, `Regi
 
 - `DrivePage.test.tsx` (#75): renderiza cards, filtra por tipo pela URL, mostra vazio e erro, faz polling só enquanto há item em processamento.
 - `mediaService.test.ts` (#66): o `uploadToS3` **não** envia `X-CSRF-Token` nem cookies, manda o arquivo por último e informa o progresso.
-- `UploadPanel.test.tsx` (#76): recusa tipo e tamanho inválidos; mostra progresso; trata `QUOTA_EXCEEDED`.
+- `UploadPanel.test.tsx` (#76): recusa tipo, tamanho e cota insuficiente sem chamar a API; os 3 passos na ordem; progresso; `QUOTA_EXCEEDED`, `FILE_TOO_LARGE` e `UNSUPPORTED_FILE`; falha no S3 devolve a reserva; arrastar e soltar.
 - `FileViewPage.test.tsx` (#77): propriedades por tipo, edição de tags, confirmação antes de excluir.
 - `VideoPlayer.test.tsx` (#78): abre na `default_variant`; ao trocar a qualidade mantém a posição.
 - `DashboardLayout.test.tsx` (#66): itens do Drive, filtro ativo pela query, busca e barra de cota.
 
-### 7.8 Upload direto ao S3 no cliente (serviço na #66; telas planejadas na #76)
+### 7.8 Upload direto ao S3 no cliente (serviço na #66; telas na #76)
 
-1. Usuário escolhe arquivos pelo botão **Novo** ou arrasta para a área do Drive (`UploadDropzone`).
-2. Validação local (tipo, tamanho, cota livre vinda de `/api/users/me/storage`). Arquivo recusado aparece no painel com o motivo.
+1. Usuário escolhe arquivos pelo botão **Novo** ou arrasta para a página do Drive (`UploadDropzone` escuta a janela e mostra "Solte para enviar"). Vários arquivos entram na fila do `UploadProvider` e sobem **um de cada vez**.
+2. Validação local (`utils/uploadValidation.ts`): formato pela **extensão** (o `content_type` declarado sai do mesmo mapa `EXTENSION_TO_MIME` do backend, porque o `File.type` do navegador varia), tamanho até 100 MB e, na vez de cada arquivo, cota livre buscada de novo em `/api/users/me/storage` (assim já conta os envios anteriores do lote). Arquivo recusado aparece no painel com o motivo, sem chamar a API.
 3. `mediaService.initUpload` → `POST /api/files/uploads` (instância `api`, com CSRF).
 4. `mediaService.uploadToS3(ticket, file, onProgress)`: **instância axios separada**, criada sem interceptors e com `withCredentials: false`. Monta um `FormData` com todos os `fields` do ticket na ordem recebida e o arquivo por **último** (exigência do POST do S3), e acompanha `onUploadProgress`. Em dev, a mesma função envia para `/api/files/_local-upload`.
 5. `mediaService.completeUpload` → `POST /api/files/{id}/complete` (instância `api`). 200 = pronto (imagem); 202 = em processamento (áudio/vídeo).
-6. O painel "Enviando N itens" (`UploadPanel`, como no Drive) mostra o progresso de cada arquivo, permite fechar e atualiza a lista e a barra de cota ao final.
-7. Erros: 413 `QUOTA_EXCEEDED` (mensagem com o espaço livre), 422 `UNSUPPORTED_FILE`/`FILE_TOO_LARGE`, 403 do S3 (formulário expirado ou tamanho fora do permitido → "tente de novo").
+6. O painel "Enviando N itens" (`UploadPanel`, como no Drive) mostra o progresso de cada arquivo e pode ser fechado quando nada mais está em envio. Cada envio concluído chama `notifyFilesChanged()`, e o `useFiles` busca de novo as páginas já carregadas; a barra de cota é atualizada entre os arquivos e ao final.
+7. Erros: 413 `QUOTA_EXCEEDED` (mensagem com o espaço livre), 422 `UNSUPPORTED_FILE`/`FILE_TOO_LARGE`, 403 do S3 (formulário expirado ou tamanho fora do permitido → "tente de novo"; o cliente chama `DELETE /api/files/{id}` para devolver a cota reservada na iniciação).
 
 ### 7.9 Meu Drive, visualização e player (#75 e #77; #78 planejado)
 

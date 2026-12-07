@@ -8,8 +8,11 @@ export interface StorageUsageContextValue {
   isLoading: boolean
   /** `true` se a última busca falhou. */
   hasError: boolean
-  /** Busca o uso de novo (ex.: depois de um upload ou de uma exclusão). */
-  refresh: () => Promise<void>
+  /**
+   * Busca o uso de novo (ex.: depois de um upload ou de uma exclusão) e o devolve;
+   * `null` se a busca falhar.
+   */
+  refresh: () => Promise<StorageUsageRead | null>
 }
 
 /**
