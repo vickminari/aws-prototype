@@ -1,14 +1,17 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { StorageBar } from '../components/StorageBar.tsx'
 import { ThemeToggle } from '../components/ThemeToggle.tsx'
+import { NewButton } from '../components/upload/NewButton.tsx'
+import { UploadDropzone } from '../components/upload/UploadDropzone.tsx'
+import { UploadPanel } from '../components/upload/UploadPanel.tsx'
 import { Avatar } from '../components/ui/Avatar.tsx'
-import { Button } from '../components/ui/Button.tsx'
 import { Spinner } from '../components/ui/Spinner.tsx'
 import { StorageUsageProvider } from '../contexts/StorageUsageContext.tsx'
+import { UploadProvider } from '../contexts/UploadContext.tsx'
 import { useAuth } from '../hooks/useAuth.ts'
-import { ACCEPTED_CONTENT_TYPES, ACCEPTED_EXTENSIONS, type MediaType } from '../types/media.ts'
+import type { MediaType } from '../types/media.ts'
 import { MEDIA_TYPE_LABELS, parseMediaType } from '../utils/mediaType.ts'
 
 /** Filtros do Drive: todos levam a `/dashboard`, com ou sem `?type=`. */
@@ -24,8 +27,6 @@ const ACCOUNT_ITEMS = [
   { to: '/dashboard/password', label: 'Alterar senha' },
 ]
 
-const ACCEPT = [...ACCEPTED_CONTENT_TYPES, ...ACCEPTED_EXTENSIONS].join(',')
-
 const itemClasses =
   'flex w-full items-center rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600'
 
@@ -33,36 +34,6 @@ function itemStateClasses(isActive: boolean) {
   return isActive
     ? 'bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300'
     : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-}
-
-/** Botão "Novo": abre o seletor de arquivos. O envio em si chega na #76. */
-function NewButton() {
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  return (
-    <div className="px-3 pt-3">
-      <Button onClick={() => inputRef.current?.click()} className="w-full sm:w-auto">
-        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none">
-          <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-        Novo
-      </Button>
-      <input
-        ref={inputRef}
-        type="file"
-        multiple
-        accept={ACCEPT}
-        hidden
-        tabIndex={-1}
-        onChange={(event) => {
-          if (event.target.files?.length) {
-            toast.info('Envio de arquivos em construção (issue #76).')
-          }
-          event.target.value = ''
-        }}
-      />
-    </div>
-  )
 }
 
 interface SidebarNavProps {
@@ -163,7 +134,8 @@ function SearchBox() {
 
 /**
  * Moldura das páginas logadas no estilo "Drive" (ARQ §7.3, #66): botão Novo, filtros por
- * tipo, conta, barra de cota na sidebar e busca na topbar.
+ * tipo, conta, barra de cota na sidebar e busca na topbar. Também hospeda a fila de envios
+ * (#76), que por isso continua ao navegar entre as páginas.
  */
 export function DashboardLayout() {
   const { user, logout } = useAuth()
@@ -195,73 +167,78 @@ export function DashboardLayout() {
 
   return (
     <StorageUsageProvider>
-      <div className="flex min-h-screen bg-slate-50 dark:bg-slate-950">
-        <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 md:flex">
-          <p className="flex h-16 items-center px-6 text-lg font-semibold text-slate-900 dark:text-slate-100">
-            SGM
-          </p>
-          <NewButton />
-          <SidebarNav {...navProps} />
-          <div className="mt-auto border-t border-slate-200 dark:border-slate-800">
-            <StorageBar />
-          </div>
-        </aside>
-
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-16 items-center gap-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 md:px-8">
-            <button
-              type="button"
-              onClick={() => setIsMenuOpen((open) => !open)}
-              aria-expanded={isMenuOpen}
-              aria-controls="menu-celular"
-              aria-label={isMenuOpen ? 'Fechar menu' : 'Abrir menu'}
-              className="rounded-md p-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-blue-600 md:hidden"
-            >
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none">
-                <path
-                  d={isMenuOpen ? 'M6 6l12 12M18 6L6 18' : 'M4 6h16M4 12h16M4 18h16'}
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
-            <span className="hidden font-semibold text-slate-900 dark:text-slate-100 sm:block md:hidden">
+      <UploadProvider>
+        <div className="flex min-h-screen bg-slate-50 dark:bg-slate-950">
+          <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 md:flex">
+            <p className="flex h-16 items-center px-6 text-lg font-semibold text-slate-900 dark:text-slate-100">
               SGM
-            </span>
+            </p>
+            <NewButton />
+            <SidebarNav {...navProps} />
+            <div className="mt-auto border-t border-slate-200 dark:border-slate-800">
+              <StorageBar />
+            </div>
+          </aside>
 
-            <SearchBox />
-
-            <div className="ml-auto flex min-w-0 shrink-0 items-center gap-3">
-              <ThemeToggle />
-              <span className="hidden max-w-48 truncate text-sm font-medium text-slate-700 dark:text-slate-300 lg:block">
-                {user.full_name}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <header className="flex h-16 items-center gap-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 md:px-8">
+              <button
+                type="button"
+                onClick={() => setIsMenuOpen((open) => !open)}
+                aria-expanded={isMenuOpen}
+                aria-controls="menu-celular"
+                aria-label={isMenuOpen ? 'Fechar menu' : 'Abrir menu'}
+                className="rounded-md p-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-blue-600 md:hidden"
+              >
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none">
+                  <path
+                    d={isMenuOpen ? 'M6 6l12 12M18 6L6 18' : 'M4 6h16M4 12h16M4 18h16'}
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+              <span className="hidden font-semibold text-slate-900 dark:text-slate-100 sm:block md:hidden">
+                SGM
               </span>
-              <Avatar name={user.full_name} src={user.profile_image_url} size="sm" />
-            </div>
-          </header>
 
-          {isMenuOpen && (
-            <div
-              id="menu-celular"
-              className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 md:hidden"
-            >
-              <NewButton />
-              <SidebarNav {...navProps} />
-              <div className="border-t border-slate-200 dark:border-slate-800">
-                <StorageBar />
+              <SearchBox />
+
+              <div className="ml-auto flex min-w-0 shrink-0 items-center gap-3">
+                <ThemeToggle />
+                <span className="hidden max-w-48 truncate text-sm font-medium text-slate-700 dark:text-slate-300 lg:block">
+                  {user.full_name}
+                </span>
+                <Avatar name={user.full_name} src={user.profile_image_url} size="sm" />
               </div>
-            </div>
-          )}
+            </header>
 
-          <main className="flex-1 p-4 md:p-8">
-            {/* key: a animação de entrada roda de novo a cada troca de página */}
-            <div key={location.pathname} className="page-enter">
-              <Outlet />
-            </div>
-          </main>
+            {isMenuOpen && (
+              <div
+                id="menu-celular"
+                className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 md:hidden"
+              >
+                <NewButton />
+                <SidebarNav {...navProps} />
+                <div className="border-t border-slate-200 dark:border-slate-800">
+                  <StorageBar />
+                </div>
+              </div>
+            )}
+
+            <main className="flex-1 p-4 md:p-8">
+              {/* key: a animação de entrada roda de novo a cada troca de página */}
+              <div key={location.pathname} className="page-enter">
+                <Outlet />
+              </div>
+            </main>
+          </div>
         </div>
-      </div>
+        {/* Soltar arquivos só vale no Drive; o painel acompanha os envios em qualquer página */}
+        {location.pathname === '/dashboard' && <UploadDropzone />}
+        <UploadPanel />
+      </UploadProvider>
     </StorageUsageProvider>
   )
 }
