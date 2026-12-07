@@ -1,18 +1,22 @@
 import type { FileDetail } from '../../types/media.ts'
 import { processingErrorMessage } from '../../utils/formatMedia.ts'
 import { MediaTypeIcon } from '../drive/MediaTypeIcon.tsx'
+import { VideoPlayer } from './VideoPlayer.tsx'
 
 const frameClasses =
   'flex min-h-64 flex-col items-center justify-center gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-4 text-center'
 
-/** URL da versão padrão do vídeo (`default_variant`), ou a de visualização do original. */
-function defaultVideoUrl(file: FileDetail): string | null {
-  const variant = file.variants.find((item) => item.label === file.default_variant)
-  return variant?.url ?? file.view_url
+interface FilePreviewProps {
+  file: FileDetail
+  /** Repassado ao `VideoPlayer`: busca o detalhe de novo quando a URL do vídeo expira. */
+  onRefresh?: () => Promise<FileDetail | null>
 }
 
 /** Prévia conforme o tipo (RF-5.2, ARQ §7.9), ou o aviso de processando/falhou. */
-export function FilePreview({ file }: { file: FileDetail }) {
+export function FilePreview({ file, onRefresh }: FilePreviewProps) {
+  // O vídeo tem os próprios estados de processando e falhou (#78)
+  if (file.media_type === 'video') return <VideoPlayer file={file} onRefresh={onRefresh} />
+
   if (file.status === 'queued' || file.status === 'processing') {
     return (
       <div className={`${frameClasses} text-slate-600 dark:text-slate-400`}>
@@ -68,24 +72,6 @@ export function FilePreview({ file }: { file: FileDetail }) {
         <audio controls preload="metadata" src={file.view_url} className="w-full max-w-md">
           Seu navegador não reproduz este áudio.
         </audio>
-      </div>
-    )
-  }
-
-  const videoUrl = file.media_type === 'video' ? defaultVideoUrl(file) : null
-  if (videoUrl) {
-    // Provisório: a #78 troca este <video> pelo VideoPlayer com o seletor de qualidade.
-    return (
-      <div className="overflow-hidden rounded-lg bg-black">
-        <video
-          controls
-          preload="metadata"
-          src={videoUrl}
-          poster={file.thumbnail_url ?? undefined}
-          className="max-h-[70vh] w-full"
-        >
-          Seu navegador não reproduz este vídeo.
-        </video>
       </div>
     )
   }

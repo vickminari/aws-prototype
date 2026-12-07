@@ -1112,7 +1112,7 @@ frontend/src/
 ├── hooks/
 │   ├── useAuth.ts, useTheme.ts
 │   ├── useFiles.ts            # (sprint 2, #75) lista + polling enquanto houver item em processamento
-│   ├── useFileDetail.ts       # (sprint 2, #77) detalhe do arquivo + polling enquanto processa (item da #78)
+│   ├── useFileDetail.ts       # (sprint 2, #77) detalhe do arquivo + polling enquanto processa; refresh() para o player (#78)
 │   ├── useStorageUsage.ts     # (sprint 2, #66) uso da cota + refresh() para upload e exclusão
 │   └── useUploads.ts          # (sprint 2, #76) acesso à fila de envios (addFiles, uploads)
 ├── services/
@@ -1189,7 +1189,7 @@ Os 10 arquivos da sprint 1 continuam no CI (`ProtectedRoute`, `LoginPage`, `Regi
 - `mediaService.test.ts` (#66): o `uploadToS3` **não** envia `X-CSRF-Token` nem cookies, manda o arquivo por último e informa o progresso.
 - `UploadPanel.test.tsx` (#76): recusa tipo, tamanho e cota insuficiente sem chamar a API; os 3 passos na ordem; progresso; `QUOTA_EXCEEDED`, `FILE_TOO_LARGE` e `UNSUPPORTED_FILE`; falha no S3 devolve a reserva; arrastar e soltar.
 - `FileViewPage.test.tsx` (#77): propriedades por tipo, edição de tags, confirmação antes de excluir.
-- `VideoPlayer.test.tsx` (#78): abre na `default_variant`; ao trocar a qualidade mantém a posição.
+- `VideoPlayer.test.tsx` (#78): abre na `default_variant`; lista só as versões que existem; ao trocar a qualidade mantém a posição e o estado (tocando ou pausado); processando e falhou; URL expirada busca o detalhe de novo, uma vez só.
 - `DashboardLayout.test.tsx` (#66): itens do Drive, filtro ativo pela query, busca e barra de cota.
 
 ### 7.8 Upload direto ao S3 no cliente (serviço na #66; telas na #76)
@@ -1202,11 +1202,11 @@ Os 10 arquivos da sprint 1 continuam no CI (`ProtectedRoute`, `LoginPage`, `Regi
 6. O painel "Enviando N itens" (`UploadPanel`, como no Drive) mostra o progresso de cada arquivo e pode ser fechado quando nada mais está em envio. Cada envio concluído chama `notifyFilesChanged()`, e o `useFiles` busca de novo as páginas já carregadas; a barra de cota é atualizada entre os arquivos e ao final.
 7. Erros: 413 `QUOTA_EXCEEDED` (mensagem com o espaço livre), 422 `UNSUPPORTED_FILE`/`FILE_TOO_LARGE`, 403 do S3 (formulário expirado ou tamanho fora do permitido → "tente de novo"; o cliente chama `DELETE /api/files/{id}` para devolver a cota reservada na iniciação).
 
-### 7.9 Meu Drive, visualização e player (#75 e #77; #78 planejado)
+### 7.9 Meu Drive, visualização e player (#75, #77 e #78)
 
 - **Meu Drive:** grade de cards com miniatura (ou ícone do tipo), nome, tamanho, data e, em vídeo/áudio, duração; selo de status para `queued`/`processing` ("Processando") e `failed` ("Falhou"; o motivo, `error_code`, aparece na visualização, pois a listagem não o traz). Ordenação por recentes, nome ou tamanho. Busca e filtros combinam (RF-4.3). Paginação por "Carregar mais" (`page_size` 24).
 - **Visualização** (`/dashboard/files/:id`): prévia conforme o tipo (RF-5.2): imagem em `<img>`, áudio em `<audio controls>`, vídeo no `VideoPlayer`. Painel de propriedades por tipo (dimensões, profundidade de cor, DPI e EXIF/GPS na imagem; duração, resolução, fps, codecs e bitrate no vídeo; duração, taxa de amostragem e canais no áudio). Formulário de edição de nome, descrição, tags (chips) e gênero; botões **Baixar** (`download_url`) e **Excluir** (com confirmação).
-- **Player de vídeo:** `<video controls preload="metadata">` com pôster = miniatura; seletor com as versões de `variants`, começando pela `default_variant` (padrão 1080p, ou a maior disponível). Ao trocar de qualidade, guarda `currentTime`, troca o `src` e retoma do mesmo ponto. "Baixar original" sempre disponível.
+- **Player de vídeo (`VideoPlayer`, #78):** `<video controls preload="metadata">` com pôster = miniatura; seletor com as versões de `variants` (a original marcada), começando pela `default_variant` (padrão 1080p, ou a maior disponível); sem versões, toca o original e o seletor não aparece. Ao trocar de qualidade, guarda `currentTime` e se estava tocando, troca o `src` e retoma do mesmo ponto no `loadedmetadata`. A fonte atual fica no estado do componente: uma edição salva traz URLs novas e não pode reiniciar o vídeo. Em processamento, mostra o pôster com "Gerando versões…" (o polling do `useFileDetail` troca pelo player); em falha, o motivo e **Baixar original**. Se o vídeo não carregar (URL pré-assinada expirada), chama `useFileDetail().refresh()` uma vez e retoma do mesmo ponto com a URL nova; se falhar de novo, avisa e oferece o original. O botão **Baixar** da página continua sempre disponível.
 
 ---
 

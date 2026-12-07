@@ -11,7 +11,7 @@ export type FileDetailError = 'not_found' | 'failed'
  *
  * Atualização automática (item da #78 adiantado na #77, ARQ §7.5): enquanto o arquivo estiver
  * `queued`/`processing`, busca o detalhe de novo a cada 5 s, exceto com a aba oculta, e para
- * quando ele fica `ready` ou `failed`. O player da #78 pode usar o mesmo hook.
+ * quando ele fica `ready` ou `failed`. O player da #78 usa o mesmo hook e o `refresh()`.
  */
 export function useFileDetail(fileId: string) {
   const [file, setFile] = useState<FileDetail | null>(null)
@@ -68,11 +68,25 @@ export function useFileDetail(fileId: string) {
     load()
   }
 
+  /**
+   * Busca o detalhe de novo sem voltar ao "carregando" e o devolve, com URLs pré-assinadas
+   * novas (#78: a do vídeo expirou); `null` se a busca falhar.
+   */
+  const refresh = useCallback((): Promise<FileDetail | null> => {
+    const request = ++lastRequest.current
+    return getFile(fileId)
+      .then((data) => {
+        if (request === lastRequest.current) setFile(data)
+        return data
+      })
+      .catch(() => null)
+  }, [fileId])
+
   /** Troca o detalhe pela resposta de uma edição; descarta pollings em andamento. */
   function replaceFile(updated: FileDetail) {
     lastRequest.current += 1
     setFile(updated)
   }
 
-  return { file, isLoading, error, retry, replaceFile }
+  return { file, isLoading, error, retry, refresh, replaceFile }
 }
