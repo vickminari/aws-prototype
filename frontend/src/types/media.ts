@@ -26,23 +26,34 @@ export const ACCEPTED_CONTENT_TYPES = [
 
 export type AcceptedContentType = (typeof ACCEPTED_CONTENT_TYPES)[number]
 
-/** Extensões dos mesmos formatos, para o seletor de arquivos e a validação no cliente. */
-export const ACCEPTED_EXTENSIONS = [
-  '.jpg',
-  '.jpeg',
-  '.png',
-  '.gif',
-  '.svg',
-  '.webp',
-  '.mp3',
-  '.wav',
-  '.ogg',
-  '.flac',
-  '.mp4',
-  '.avi',
-  '.mov',
-  '.webm',
-] as const
+/**
+ * Tipo de cada extensão aceita, igual ao `EXTENSION_TO_MIME` do backend
+ * (`services/media_types.py`): a API exige que o tipo declarado bata com a extensão.
+ */
+export const CONTENT_TYPE_BY_EXTENSION: Record<string, AcceptedContentType> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  svg: 'image/svg+xml',
+  webp: 'image/webp',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  flac: 'audio/flac',
+  mp4: 'video/mp4',
+  avi: 'video/x-msvideo',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+}
+
+/** Extensões dos mesmos formatos, para o seletor de arquivos. */
+export const ACCEPTED_EXTENSIONS = Object.keys(CONTENT_TYPE_BY_EXTENSION).map(
+  (extension) => `.${extension}`,
+)
+
+/** Limite por arquivo (`MAX_UPLOAD_BYTES`, ARQ §5.12): 100 MB. */
+export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 
 /** Início de um upload (`UploadInit`). */
 export interface UploadInit {
