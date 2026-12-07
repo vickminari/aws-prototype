@@ -1467,7 +1467,7 @@ Criadas por Gabriel Lopes na #80, pelo console, em 2026-12-07, com `Project=prot
 
 Mensagens na DLQ indicam jobs que falharam três vezes; ficam para análise e não são reprocessadas automaticamente (reprocessar é item da lista de corte).
 
-### 8.13 IAM — roles da sprint 2 (planejado, #81)
+### 8.13 IAM — roles da sprint 2
 
 [Report 12](aws/report_12_iam_ssm.md), script `infra/scripts/12_iam_ssm.sh`, responsável Pedro Emanuel. As duas roles usam a mesma trust policy da sprint 1 (`ec2.amazonaws.com`) e as policies gerenciadas `AmazonSSMManagedInstanceCore` (Session Manager) e `CloudWatchAgentServerPolicy` (métricas do CloudWatch Agent e envio de logs). Cada uma tem um instance profile de mesmo nome.
 
@@ -1557,7 +1557,7 @@ Notas:
 - `parameter/proto2/prod*` cobre o caminho e os parâmetros abaixo dele, mas **não** `/proto2/infra/`: o segredo do header de origem não chega às instâncias.
 - `SUFIXO`, `REGION` e `ACCOUNT_ID` são substituídos pelo script (`grupob31641132`, `us-east-2`).
 
-### 8.14 Segredos e configuração da sprint 2 — `/proto2/` (planejado, #81)
+### 8.14 Segredos e configuração da sprint 2 — `/proto2/`
 
 Todos `SecureString` (mesmo motivo do ADR-014). O `infra/ec2/load-env.sh` usa `PARAM_PATH` (padrão `/proto2/prod/`) e grava `.env` na raiz do repositório em que está instalado. Para manter a proto1 durante a transição, o deploy informa explicitamente `PARAM_PATH=/proto1/prod/`.
 
