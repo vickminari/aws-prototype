@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { listFiles } from '../services/mediaService.ts'
 import type { FileListParams, FileSummary, MediaType } from '../types/media.ts'
+import { onFilesChanged } from '../utils/filesChanged.ts'
 
 /** Tamanho de cada página do "Carregar mais" (ARQ §7.9). */
 export const PAGE_SIZE = 24
@@ -93,6 +94,14 @@ export function useFiles({ type, q, sort }: DriveFilters) {
     }, POLL_INTERVAL_MS)
     return () => window.clearInterval(timer)
   }, [hasPending, isLoadingMore, pagesLoaded, fetchPages])
+
+  // Um envio concluído (#76) busca de novo as páginas já carregadas, sem voltar ao "carregando"
+  useEffect(() => {
+    if (pagesLoaded === 0) return
+    return onFilesChanged(() => {
+      fetchPages(pagesLoaded, lastRequest.current).catch(() => {})
+    })
+  }, [pagesLoaded, fetchPages])
 
   /** Tenta a primeira página de novo depois de um erro. */
   function retry() {
