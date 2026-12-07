@@ -35,7 +35,7 @@ git pull --ff-only
 # A cada deploy: um parâmetro alterado no Parameter Store entra sem passo manual
 if [[ -z "${SKIP_LOAD_ENV:-}" ]]; then
   echo "==> Gerando o .env a partir do Parameter Store"
-  bash ./infra/ec2/load-env.sh
+  PARAM_PATH=/proto1/prod/ bash ./infra/ec2/load-env.sh
 fi
 if [[ ! -f .env ]]; then
   echo "ERRO: .env não encontrado em $(pwd). Rode ./infra/ec2/load-env.sh na EC2." >&2

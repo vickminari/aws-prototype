@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # Carrega a configuração de produção do Parameter Store na EC2.
-# Issue #21 · ARQUITETURA.md §8.9
+# Issue #81 · ARQUITETURA.md §8.14
 #
 # Como rodar na EC2:
-#   cd /opt/proto1
+#   cd /opt/proto2
 #   sudo ./infra/ec2/load-env.sh
+# Para a proto1 durante a transição:
+#   sudo env PARAM_PATH=/proto1/prod/ ./infra/ec2/load-env.sh
 #
 # A autenticação usa exclusivamente a IAM role da instância. Os valores
 # descriptografados ficam apenas no arquivo temporário e no .env final.
 set -euo pipefail
 
-APP_DIR="/opt/proto1"
-PARAM_PATH="/proto1/prod/"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+APP_DIR="${APP_DIR:-$(cd -- "${SCRIPT_DIR}/../.." && pwd)}"
+PARAM_PATH="${PARAM_PATH:-/proto2/prod/}"
 ENV_FILE="${APP_DIR}/.env"
 
 command -v aws >/dev/null 2>&1 || {
