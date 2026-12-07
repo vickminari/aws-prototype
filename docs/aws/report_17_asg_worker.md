@@ -1,0 +1,324 @@
+# Report 17 — Auto Scaling dos workers pela fila
+
+| Campo | Valor |
+|---|---|
+| Responsável | José Victor |
+| Issue | #86 |
+| Data | <!-- PREENCHER: AAAA-MM-DD da execução --> |
+| Projeto (AWS Settings) | `proto-tes` |
+| Região | `us-east-2` (Ohio) |
+| Como foi criado | Script `infra/scripts/17_asg_worker.sh` no CloudShell (seção 4) |
+| Script relacionado | `infra/scripts/17_asg_worker.sh` (usa `00_env.sh` e `lib.sh`, com `PROJECT=proto2`); `infra/ec2/user-data-worker.sh` e `docker-compose.worker.yml` |
+
+## 1. Objetivo
+
+Ligar os workers de processamento de mídia só quando há trabalho. Vídeos e áudios enviados viram mensagens na `proto2-media-jobs` (report 11); o worker (#72) busca cada mensagem, roda o FFmpeg/ffprobe e grava o resultado. Este report cria o grupo de instâncias que executa esse worker e a regra que decide quantas instâncias ficam ligadas:
+
+- **`proto2-lt-worker`** (launch template): como cada instância nasce, com tipo `c7i-flex.large`, `proto2-sg-worker`, `proto2-worker-role`, IMDSv2 e o user data que sobe o container do worker;
+- **`proto2-asg-worker`** (Auto Scaling group): de **0 a 3** instâncias nas subnets públicas A e B;
+- **escala pela fila**: o alarme `proto2-worker-backlog-high` liga 1, 2 ou 3 instâncias conforme as mensagens esperando; o `proto2-worker-backlog-empty` desliga tudo depois de 10 min de fila vazia;
+- **ações agendadas** com mínimo 1 no dia da apresentação e no do teste de carga, para não esperar a partida a frio;
+- **log group `/proto2/worker`**, para os logs dos jobs sobreviverem às instâncias, que são descartáveis.
+
+## 2. Pré-requisitos
+
+| Recurso | Report | Como o script encontra |
+|---|---|---|
+| `proto1-vpc`, `proto1-public-a` e `proto1-public-b` | 01 (#17) | Tag `Name` |
+| `proto2-media-jobs` (e a DLQ, pelo redrive) | 11 (#80) | `get-queue-url` pelo nome |
+| `proto2-worker-role` (instance profile, com `AmazonSSMManagedInstanceCore` e `CloudWatchAgentServerPolicy`) e `/proto2/prod/*` | 12 (#81) | Nome do instance profile; o script confere as duas policies |
+| `proto2-sg-worker` (sem entrada) e a regra 5432 no `proto1-sg-db` | 13 (#82) | Nome do SG dentro da `proto1-vpc` |
+| Imagem `ghcr.io/vickminari/aws-prototype-worker:<sha>` | #65 | Pelo `IMAGE_TAG`, no user data |
+| Parâmetro `/proto2/prod/IMAGE_TAG` | #87 (atualizado pelo `18_deploy.sh`) | O script para se ele não existir |
+
+**`IMAGE_TAG`.** O user data faz checkout desse SHA e baixa a imagem do worker com a mesma tag, então o SHA precisa (1) ter imagens publicadas no GHCR e (2) conter o `docker-compose.worker.yml`, que nasce nesta issue. Enquanto o PR da #86 não entra na `dev`, nenhum SHA da `dev` atende ao item 2. Para executar este report antes do merge:
+
+1. publicar as imagens do último commit da branch pelo disparo manual do `images.yml` (o job publish roda em `workflow_dispatch`, depois do smoke test):
+
+   ```bash
+   gh workflow run images.yml --ref infra/86-asg-worker
+   ```
+
+2. gravar esse SHA no parâmetro (SecureString, como os demais de `/proto2/prod/`, ARQ §8.14). Se o parâmetro já existir com o SHA usado pelo app (#85), avisar a equipe antes: o app usa o mesmo `IMAGE_TAG`.
+
+   ```bash
+   # Parâmetro ainda não existe: cria com as tags
+   aws ssm put-parameter --name /proto2/prod/IMAGE_TAG --type SecureString \
+     --value <sha-completo> --tags Key=Project,Value=proto2 Key=Owner,Value=<nome>
+   # Já existe: só troca o valor (--overwrite não aceita --tags)
+   aws ssm put-parameter --name /proto2/prod/IMAGE_TAG --value <sha-completo> --overwrite
+   ```
+
+Depois do merge, o deploy (#87) troca o `IMAGE_TAG` por um SHA da `dev`/`main`, que já contém o compose.
+
+## 3. Decisões e configurações
+
+### Launch template `proto2-lt-worker`
+
+| Configuração | Valor | Por quê |
+|---|---|---|
+| AMI | `resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64` | O launch template resolve o parâmetro público a cada instância nova: sempre o Amazon Linux 2023 mais recente, sem editar o template |
+| Tipo | `c7i-flex.large` (2 vCPU, 4 GB) | Não é burstable: a transcodificação usa 100% da CPU por minutos sem gastar créditos (ADR-028). Conferido como permitido no plano gratuito (report 09) |
+| SG | `proto2-sg-worker` | Sem nenhuma regra de entrada; o worker só faz conexões de saída (SQS, S3, RDS, SSM, CloudWatch, GHCR) |
+| IAM | instance profile `proto2-worker-role` | S3 em `users/*`, consumo da fila e leitura de `/proto2/prod*`, sem chaves na máquina (report 12) |
+| IMDS | v2 obrigatório, hop limit 2 | O worker roda em container: com hop limit 1 a resposta do metadata não chega a ele e o boto3 ficaria sem as credenciais da role (ADR-013) |
+| Disco | 20 GB gp3, criptografado, apagado com a instância | Imagem do worker com FFmpeg + diretório temporário de um vídeo de até 100 MB e suas versões |
+| Key pair | nenhum | Acesso só pelo Session Manager (ADR-004) |
+| User data | `infra/ec2/user-data-worker.sh` | Docker + Compose → clone em `/opt/proto2` → `load-env.sh` (`/proto2/prod/`) → checkout do `IMAGE_TAG` → `docker compose -f docker-compose.worker.yml pull` e `up -d` |
+| Tags | instância `proto2-worker`, volume `proto2-worker-root`, `Project=proto2`, `Owner` | As instâncias são criadas pelo ASG; as tags vêm do template |
+
+### `docker-compose.worker.yml`
+
+| Configuração | Valor | Por quê |
+|---|---|---|
+| Imagem | `ghcr.io/vickminari/aws-prototype-worker:${IMAGE_TAG}` | Nada é construído na instância (ADR-025); sem `IMAGE_TAG` o compose falha com mensagem clara |
+| `RUN_MIGRATIONS` | `0` | Só a API aplica migrações (ADR-027) |
+| `ENVIRONMENT` | não fixado (padrão do backend) | Só decide o cookie da API e exige `CSRF_TRUSTED_ORIGINS` com HTTPS, que o worker não usa; fixar `prod` impediria o worker de subir antes da CloudFront (#84) (ADR-035) |
+| `stop_grace_period` | 60 s | Parado no long polling, o worker leva até 20 s para ver o `SIGTERM`; com job, devolve a mensagem e sai na hora |
+| `restart` | `unless-stopped` | O worker volta sozinho se o container cair ou a instância reiniciar |
+| Logs | driver `awslogs`, grupo `/proto2/worker`, stream = ID da instância | O log de um job continua no CloudWatch depois que o scale-in encerra a instância |
+
+### Auto Scaling group `proto2-asg-worker`
+
+| Configuração | Valor | Por quê |
+|---|---|---|
+| Capacidade | mínima **0**, desejada 0, máxima 3 | Sem trabalho, nenhuma instância ligada (ADR-032); 3 limita o custo e as conexões ao RDS (ADR-027) |
+| Subnets | `proto1-public-a` e `proto1-public-b` | Duas AZs; subnets públicas sem entrada da internet, porque a VPC não tem NAT (ADR-026) |
+| Health check | EC2, grace de 300 s | O worker não recebe tráfego: não há target group nem health check HTTP |
+| Versão do template | `$Latest` | Uma versão nova do template vale para as próximas instâncias |
+| Métricas do grupo | habilitadas, 1 min | `GroupDesiredCapacity` e `GroupInServiceInstances` no CloudWatch, sem custo: são o gráfico da verificação |
+
+### Escala
+
+| Item | Valor |
+|---|---|
+| Scale-out | Alarme `proto2-worker-backlog-high`: `ApproximateNumberOfMessagesVisible` (Maximum, 1 min) ≥ 1 em 1 período → política `proto2-worker-scale-out`, step scaling com **capacidade exata**: 1–3 mensagens → 1 instância; 4–7 → 2; 8 ou mais → 3. Warm-up de 300 s |
+| Scale-in | Alarme `proto2-worker-backlog-empty`: `visíveis + NotVisible` (metric math) = 0 em 10 períodos de 1 min → política `proto2-worker-scale-in`, capacidade exata 0 |
+| Dados ausentes | `high`: não dispara (fila sem métrica = sem mensagens). `empty`: conta como vazia |
+| Ações agendadas | `proto2-worker-apresentacao-inicio/-fim`: mínimo 1 das 08:00 às 22:00 (Brasília) de 09/12; o mesmo para o teste de carga com `LOAD_TEST_DAY` (seção 8) |
+
+**Por que escalar pela fila e não pela CPU.** A CPU mede esforço, não demanda. Um único vídeo leva o FFmpeg a 100% da CPU por minutos: uma política por CPU criaria instâncias novas mesmo sem nenhum outro vídeo esperando, e elas ficariam ociosas. Além disso, com o mínimo 0 não existe instância para medir CPU, então nada faria o grupo sair de 0. O número de mensagens na fila é a demanda real e existe mesmo com o grupo vazio (ADR-021).
+
+**Degraus com capacidade exata.** Os intervalos do step scaling são relativos ao limiar do alarme (1): `[0, 3)` → 1, `[3, 7)` → 2, `[7, ∞)` → 3, ou seja, 1–3, 4–7 e 8+ mensagens visíveis. Com *capacidade exata*, o alarme diz quantas instâncias quer, em vez de somar ou subtrair; enquanto ele está em ALARM, a política é reavaliada a cada minuto, e repetir o mesmo valor não muda nada. Quando os workers pegam as mensagens, elas deixam de ser visíveis e o alarme volta a OK sem mexer no grupo: quem desliga é o alarme `empty`.
+
+**Por que o scale-in conta as mensagens em processamento.** Uma mensagem recebida pelo worker fica invisível (`NotVisible`) até ser apagada. Se o scale-in olhasse só as visíveis, a fila pareceria vazia durante a transcodificação, e o ASG desligaria o worker no meio do job. Somando as duas, o grupo só vai a 0 depois de 10 min sem nada esperando **e** nada em andamento.
+
+**Efeito colateral dos degraus.** Com 8 vídeos o grupo vai a 3; quando as visíveis caem para 4–7, a política pede 2, e o ASG encerra uma instância que pode estar no meio de um job. Esse job não se perde: o `SIGTERM` o devolve à fila (abaixo) e outro worker o refaz do início. O custo é o trabalho repetido de um job por degrau de descida, aceitável no volume do protótipo.
+
+**Partida a frio (~3–4 min).** Com o grupo em 0, o primeiro vídeo espera:
+
+| Etapa | Tempo aproximado |
+|---|---|
+| Métrica do SQS chega ao CloudWatch e o alarme `high` dispara | ~1–2 min (métrica de 1 min) |
+| ASG lança a instância e o Amazon Linux inicia | ~1 min |
+| User data: `dnf install docker`, Compose, `git clone`, `load-env.sh` e `docker pull` da imagem do worker (~400 MB com FFmpeg) | ~1–2 min |
+| Worker no ar: o long polling recebe a mensagem | segundos |
+
+Ressalva da AWS: uma fila **inativa** por cerca de 6 horas (nenhuma mensagem nem chamada) para de publicar métricas, e elas podem levar até ~15 min para voltar. Com o mínimo 0 isso acontece de madrugada, e o primeiro vídeo do dia pode esperar mais que 4 min (medir na verificação; RNF-06 pede < 5 min). Por isso o mínimo 1 nas ações agendadas da apresentação e do teste de carga: o worker fazendo polling mantém a fila ativa e não há partida a frio.
+
+**Encerramento seguro (SIGTERM, #72).** No scale-in, o ASG encerra a instância; o desligamento do sistema para o Docker, que manda `SIGTERM` ao worker e espera o `stop_grace_period` (60 s):
+
+1. o worker para de pedir mensagens;
+2. se havia job em andamento, interrompe o FFmpeg (`JobInterrupted`) e chama `ChangeMessageVisibility` com 0: a mensagem volta à fila **na hora**, sem esperar os 30 min do visibility timeout;
+3. o container sai com código 0.
+
+Como o processamento é idempotente (ARQ §5.10, item 3), o próximo worker refaz o job do início sem duplicar versões. Se a instância morrer sem esse caminho (falha de hardware), a mensagem volta sozinha depois do visibility timeout. Na prática, o scale-in normal só acontece com a fila vazia há 10 min, então não há job a devolver; o `SIGTERM` importa nos degraus de descida (acima) e no instance refresh do deploy (#87).
+
+### Convenções
+
+Recursos novos com prefixo `proto2-` e tags `Project=proto2` e `Owner` (ADR-019): launch template, ASG (tags sem propagação; as instâncias recebem as do template), alarmes e log group. Políticas de escala e ações agendadas não aceitam tags; o nome identifica o projeto.
+
+## 4. Passo a passo
+
+<!-- PREENCHER depois da execução: data, saídas e prints. Sugestão de prints:
+  report_17_asg_worker_01_launch_template.png  (EC2 → Launch templates → proto2-lt-worker → detalhes da versão 1)
+  report_17_asg_worker_02_asg.png              (EC2 → Auto Scaling groups → proto2-asg-worker → Details: 0/0/3, subnets, health check)
+  report_17_asg_worker_03_politicas.png        (aba Automatic scaling: as duas políticas e as ações agendadas)
+  report_17_asg_worker_04_alarmes.png          (CloudWatch → Alarms: high e empty, com a ação no ASG)
+  report_17_asg_worker_05_atividades.png       (aba Activity: launch e terminate do teste)
+  report_17_asg_worker_06_grafico.png          (CloudWatch: visíveis, em processamento e GroupDesiredCapacity no teste)
+  report_17_asg_worker_07_logs.png             (CloudWatch Logs → /proto2/worker → stream i-...)
+  report_17_asg_worker_08_video_ready.png      (verificação ponta a ponta, quando o app estiver no ar)
+-->
+
+Preparação no CloudShell: o repositório na branch da issue (antes do merge) e o responsável.
+
+```bash
+cd ~/aws-prototype && git fetch origin && git switch infra/86-asg-worker && git pull --ff-only
+export OWNER=JoseVictor AWS_PAGER=""
+aws ssm get-parameter --name /proto2/prod/IMAGE_TAG --with-decryption --query Parameter.Value --output text
+```
+
+Execução (com `bash`, num processo separado: o `fail()` do `lib.sh` não encerra a sessão do CloudShell):
+
+```bash
+bash infra/scripts/17_asg_worker.sh
+```
+
+```text
+<!-- PREENCHER: saída dos blocos 0/7 a 6/7 -->
+```
+
+## 5. Equivalente via AWS CLI
+
+```bash
+export OWNER=<SeuNome>
+bash infra/scripts/17_asg_worker.sh
+# opcional: LOAD_TEST_DAY=AAAA-MM-DD (e DEMO_DAY, se a apresentação mudar)
+```
+
+| Bloco | O que faz |
+|---|---|
+| `00_env.sh` / `lib.sh` | `export PROJECT=proto2` antes do `source`; `require_env` confere o CloudShell e o `OWNER` |
+| 0/7 | Localiza a VPC, as subnets públicas, o `proto2-sg-worker`, o instance profile (e as duas policies gerenciadas), a fila e o `IMAGE_TAG`; aborta se o launch template ou o ASG já existirem |
+| 1/7 | `create-log-group /proto2/worker` (se não existir) e `put-retention-policy` de 7 dias |
+| 2/7 | `create-launch-template` com o JSON da seção 3 e o user data em base64 |
+| 3/7 | `create-auto-scaling-group` (0/0/3, public-a/b, health check EC2) e `enable-metrics-collection` |
+| 4/7 | `put-scaling-policy` das políticas de step scaling `scale-out` (1/2/3) e `scale-in` (0) |
+| 5/7 | `put-metric-alarm` do `high` (métrica simples) e do `empty` (metric math `visiveis + em_processamento`), cada um com a política como ação |
+| 6/7 | `put-scheduled-update-group-action`: mínimo 1 às 08:00 e 0 às 22:00 (Brasília) no `DEMO_DAY` e, se informado, no `LOAD_TEST_DAY`; datas que já passaram são puladas |
+| 7/7 | Tabelas do ASG, das políticas, dos alarmes e das ações agendadas, e o comando do teste de escala |
+
+O ID do launch template vai para `infra/.state/outputs.env` (`LT_WORKER_ID`), junto com os IDs de rede e do SG.
+
+## 6. Recursos criados
+
+<!-- PREENCHER: IDs reais -->
+
+| Recurso | Nome | ID / ARN | Tags |
+|---|---|---|---|
+| Launch template | `proto2-lt-worker` | `lt-...` | `Project=proto2`, `Owner=JoseVictor` |
+| Auto Scaling group | `proto2-asg-worker` | — | `Project=proto2`, `Owner=JoseVictor` |
+| Política de escala | `proto2-worker-scale-out` | ARN no `describe-policies` | — |
+| Política de escala | `proto2-worker-scale-in` | ARN no `describe-policies` | — |
+| Alarme | `proto2-worker-backlog-high` | — | `Project=proto2`, `Owner=JoseVictor` |
+| Alarme | `proto2-worker-backlog-empty` | — | `Project=proto2`, `Owner=JoseVictor` |
+| Log group | `/proto2/worker` (7 dias) | — | `Project=proto2`, `Owner=JoseVictor` |
+| Ações agendadas | `proto2-worker-apresentacao-inicio` e `-fim` | — | — |
+
+Nenhum recurso existente foi modificado. As instâncias (`proto2-worker`) e os volumes (`proto2-worker-root`) são criados e apagados pelo ASG.
+
+## 7. Verificação
+
+**Configuração** (bloco 7/7 do script):
+
+```text
+<!-- PREENCHER: tabelas do bloco 7/7 -->
+```
+
+**Teste de escala com o ASG em 0** (sem depender do app): uma mensagem com um `file_id` que não existe no banco. O worker a recebe, o service responde `skipped` (nada a processar) e a mensagem é apagada; o que se mede é o caminho completo da escala.
+
+```bash
+SQS_QUEUE_URL=$(aws sqs get-queue-url --queue-name proto2-media-jobs --query QueueUrl --output text)
+date -u +%T   # horário do envio
+aws sqs send-message --queue-url "$SQS_QUEUE_URL" \
+  --message-body "{\"file_id\":\"$(cat /proc/sys/kernel/random/uuid)\",\"media_type\":\"video\"}"
+
+# Acompanhar (repetir a cada minuto):
+aws cloudwatch describe-alarms --alarm-name-prefix proto2-worker-backlog \
+  --query 'MetricAlarms[].[AlarmName,StateValue]' --output text
+aws autoscaling describe-scaling-activities --auto-scaling-group-name proto2-asg-worker \
+  --max-items 3 --query 'Activities[].[StartTime,StatusCode,Description]' --output text
+```
+
+Esperado: `high` em ALARM → atividade *Launching a new EC2 instance* → instância InService → mensagem consumida (visíveis e em processamento = 0) → 10 min depois `empty` em ALARM → *Terminating EC2 instance* → grupo em 0.
+
+```text
+<!-- PREENCHER: horários de envio, ALARM do high, InService, consumo, ALARM do empty e encerramento -->
+```
+
+Na instância, enquanto ela existe (Session Manager, sem porta 22):
+
+```bash
+sudo tail -n 30 /var/log/proto2-user-data.log
+sudo docker compose -f /opt/proto2/docker-compose.worker.yml ps
+```
+
+E no CloudWatch Logs, `/proto2/worker`, stream com o ID da instância: `Worker pronto` e `Job ignorado: arquivo ... não está aguardando processamento`.
+
+**Ponta a ponta com vídeo** (depende do app no ar: #83, #84 e #85). Com o ASG em 0, enviar um vídeo curto pela interface: a instância sobe, o vídeo passa de `queued` a `processing` e `ready` com as versões, e o grupo volta a 0 depois de 10 min. Registrar o tempo do upload até `ready` (RNF-04 e RNF-06) e os prints do CloudWatch e das atividades do ASG.
+
+**Mensagem com falha vai para a DLQ.** Também depende do app: enviar um vídeo com o ASG em 0 e, antes de a instância subir, apagar o original no S3 (o objeto do `storage_key`, em `users/<uid>/videos/<id>/`). O download falha (erro transitório) em cada recebimento; no 3º o worker marca o arquivo `failed` (`PROCESSING_ERROR`), e o redrive move a mensagem para a `proto2-media-jobs-dlq` no recebimento seguinte. Entre os recebimentos a mensagem fica invisível pelos 30 min do visibility timeout, então o teste leva cerca de 1h30. O redrive em si já foi verificado no report 11 (seção 7).
+
+```text
+<!-- PREENCHER quando o app estiver no ar -->
+```
+
+## 8. Como conectar / integrar
+
+- **Deploy (#87):** o `18_deploy.sh` grava o `IMAGE_TAG` e dispara `start-instance-refresh` também no `proto2-asg-worker` (se houver instâncias; com 0, a próxima já nasce com a tag nova). No refresh, o `SIGTERM` devolve o job em andamento à fila.
+- **Teste de carga (#88):** criar a janela de mínimo 1 no dia do teste, sem rodar o script de novo:
+
+  ```bash
+  DAY=AAAA-MM-DD
+  aws autoscaling put-scheduled-update-group-action --auto-scaling-group-name proto2-asg-worker \
+    --scheduled-action-name proto2-worker-carga-inicio --min-size 1 \
+    --start-time "$(date -u -d "$DAY 08:00 -0300" +%Y-%m-%dT%H:%M:%SZ)"
+  aws autoscaling put-scheduled-update-group-action --auto-scaling-group-name proto2-asg-worker \
+    --scheduled-action-name proto2-worker-carga-fim --min-size 0 \
+    --start-time "$(date -u -d "$DAY 22:00 -0300" +%Y-%m-%dT%H:%M:%SZ)"
+  ```
+
+  Para medir o RNF-06 (escala a partir de 0), deixar o mínimo em 0 nessa parte do teste.
+- **Ligar um worker à mão** (ex.: testar sem esperar a partida a frio) e devolver a 0 depois:
+
+  ```bash
+  aws autoscaling update-auto-scaling-group --auto-scaling-group-name proto2-asg-worker --min-size 1
+  aws autoscaling update-auto-scaling-group --auto-scaling-group-name proto2-asg-worker --min-size 0
+  ```
+
+  Com o mínimo de volta a 0, o alarme `empty` desliga a instância quando a fila estiver vazia há 10 min.
+- **Logs:** CloudWatch Logs → `/proto2/worker`, um stream por instância (ID da instância), retenção de 7 dias.
+
+## 9. Custos
+
+| Item | Preço de referência (`us-east-2`) | Uso previsto |
+|---|---|---|
+| `c7i-flex.large` | ~US$ 0,085/h | ~30 h ligada (testes, teste de carga e apresentação): ~US$ 3 |
+| IPv4 público por instância | US$ 0,005/h | junto com as horas da instância: ~US$ 0,15 |
+| EBS gp3 20 GB | US$ 0,08 por GB-mês | só enquanto a instância existe: centavos |
+| Alarmes | US$ 0,10/mês por métrica; o `empty` (metric math com 2 métricas) conta 2 | ~US$ 0,30/mês, dentro dos 10 alarmes gratuitos |
+| CloudWatch Logs | US$ 0,50/GB ingerido | poucos MB |
+| Métricas do grupo e do SQS | gratuitas | — |
+| Launch template, ASG, políticas e ações agendadas | gratuitos | — |
+
+Com o mínimo 0, o grupo não custa nada parado. O total cabe na estimativa da ARQ §13 (~US$ 3 para os workers).
+
+## 10. Problemas encontrados e soluções
+
+<!-- PREENCHER -->
+
+| Problema | Solução |
+|---|---|
+| | |
+
+## 11. Como desfazer
+
+Se o script parar no meio, a próxima execução aborta no bloco 0/7 ao encontrar o launch template ou o ASG. Para recomeçar, apagar na ordem abaixo (o report 08 consolida o teardown):
+
+```bash
+# 1. Alarmes (deixam de chamar as políticas)
+aws cloudwatch delete-alarms --alarm-names proto2-worker-backlog-high proto2-worker-backlog-empty
+# 2. ASG, com as instâncias, políticas e ações agendadas
+aws autoscaling delete-auto-scaling-group --auto-scaling-group-name proto2-asg-worker --force-delete
+# 3. Launch template (depois que o ASG sumir)
+aws ec2 delete-launch-template --launch-template-name proto2-lt-worker
+# 4. Log group (apaga os logs)
+aws logs delete-log-group --log-group-name /proto2/worker
+```
+
+`--force-delete` encerra as instâncias que existirem (o `SIGTERM` devolve os jobs à fila). O `IMAGE_TAG` não é apagado aqui: é do deploy (#87).
+
+## 12. Referências
+
+- [Launch templates do EC2 Auto Scaling](https://docs.aws.amazon.com/autoscaling/ec2/userguide/launch-templates.html)
+- [Usar um parâmetro do Systems Manager no lugar do ID da AMI](https://docs.aws.amazon.com/autoscaling/ec2/userguide/using-systems-manager-parameters.html)
+- [Step scaling e simple scaling](https://docs.aws.amazon.com/autoscaling/ec2/userguide/as-scaling-simple-step.html)
+- [Escalar com base no Amazon SQS](https://docs.aws.amazon.com/autoscaling/ec2/userguide/as-using-sqs-queue.html)
+- [Ações agendadas](https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-scheduled-scaling.html)
+- [Alarmes com metric math](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Create-alarm-on-metric-math-expression.html)
+- [Métricas do Amazon SQS no CloudWatch](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-available-cloudwatch-metrics.html)
+- [Driver de log awslogs do Docker](https://docs.docker.com/engine/logging/drivers/awslogs/)
+- [Métricas do grupo do Auto Scaling](https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-metrics.html)
+
+<!-- NUNCA incluir: senhas, access keys, JWT_SECRET, DATABASE_URL completa. IDs de recursos e o Account ID podem aparecer. -->
