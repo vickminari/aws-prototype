@@ -1,0 +1,34 @@
+# Instâncias do ASG de workers, proto2-asg-worker (ARQ §8.18 e §9.1, #86).
+# Sobe pelo infra/ec2/user-data-worker.sh, em /opt/proto2:
+#   docker compose -f docker-compose.worker.yml pull && ... up -d
+#
+# Sem build: a imagem vem do GHCR com a tag = SHA do commit (ADR-025). IMAGE_TAG,
+# AWS_REGION e o resto da configuração vêm do .env na raiz do repositório, gerado pelo
+# infra/ec2/load-env.sh a partir de /proto2/prod/ (o Compose também lê o .env para
+# substituir as variáveis deste arquivo). INSTANCE_ID é passado pelo user data.
+#
+# ENVIRONMENT não é fixado em prod, ao contrário da API: no backend ele só decide o
+# cookie de sessão e exige CSRF_TRUSTED_ORIGINS com HTTPS, coisas da API que o worker
+# não usa (ADR-035).
+
+services:
+  worker:
+    image: ghcr.io/vickminari/aws-prototype-worker:${IMAGE_TAG:?IMAGE_TAG ausente no .env (/proto2/prod/IMAGE_TAG)}
+    env_file: .env
+    environment:
+      # Só a API aplica migrações (ADR-027)
+      RUN_MIGRATIONS: "0"
+    restart: unless-stopped
+    # Parado no long polling, o worker só vê o SIGTERM quando o receive volta (até 20 s);
+    # com job em andamento, devolve a mensagem à fila e sai na hora (ARQ §5.10). No
+    # scale-in, o desligamento da instância espera este prazo antes de matar o container.
+    stop_grace_period: 60s
+    # Logs no CloudWatch: a instância é efêmera e os logs sumiriam com ela (ARQ §8.19).
+    # O grupo /proto2/worker (retenção de 7 dias) é criado pelo 17_asg_worker.sh; o
+    # Docker envia com as credenciais da proto2-worker-role (CloudWatchAgentServerPolicy).
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-us-east-2}
+        awslogs-group: /proto2/worker
+        awslogs-stream: ${INSTANCE_ID:-worker}
