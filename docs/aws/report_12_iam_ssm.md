@@ -140,8 +140,8 @@ segredos. A descriptografia é feita pelo `load-env.sh` na EC2 usando a role da 
 | IAM role e instance profile | `proto2-app-role` | Criados; ARN não aparece na captura |
 | IAM role e instance profile | `proto2-worker-role` | Criados; ARN não aparece na captura |
 | Policies inline | `proto2-app-policy`, `proto2-worker-policy` | Aplicadas pelo script; sem ARN próprio |
-| Parâmetros SSM | `/proto2/prod/*` | 10 `SecureString`, versão 1 (captura na seção 7.3) |
-| Parâmetro SSM | `/proto2/infra/ORIGIN_VERIFY_SECRET` | Consultar metadados; não aparece na listagem de `/proto2/prod/` |
+| Parâmetros SSM | `/proto2/prod/*` | 10 `SecureString`, versão 1 (captura na seção 7.2) |
+| Parâmetro SSM | `/proto2/infra/ORIGIN_VERIFY_SECRET` | `SecureString`, versão 1 (captura na seção 7.3) |
 
 ## 7. Verificação
 
@@ -179,7 +179,8 @@ do caminho `/proto2/prod/`.
 
 ### 7.3 Metadados do segredo de origem
 
-Confirmar a existência e o tipo sem revelar o valor:
+O CloudShell confirmou a existência do parâmetro, sem descriptografar nem exibir seu
+valor:
 
 ```bash
 aws ssm get-parameter \
@@ -188,7 +189,9 @@ aws ssm get-parameter \
   --output table
 ```
 
-Essa verificação ainda está pendente.
+Resultado: `/proto2/infra/ORIGIN_VERIFY_SECRET`, tipo `SecureString`, versão 1.
+
+![Metadados do segredo de verificação de origem sem exibir seu valor](img/report_12_iam_ssm_03_origin_verify_secret.png)
 
 ### 7.4 Permissões efetivas na AWS
 
@@ -204,7 +207,9 @@ aws iam simulate-principal-policy \
   --output table
 ```
 
-Resultado esperado: `implicitDeny`.
+Resultado observado: `explicitDeny` para `sqs:SendMessage`.
+
+![Simulação IAM nega ao worker o envio de mensagens à fila](img/report_12_iam_ssm_04_worker_sqs_deny.png)
 
 Para confirmar que o worker não lê `/proto1/*`:
 
@@ -217,7 +222,10 @@ aws iam simulate-principal-policy \
   --output table
 ```
 
-Resultado esperado: `implicitDeny`. As duas simulações ainda estão pendentes.
+Resultado observado: `explicitDeny` para `ssm:GetParameter` em
+`/proto1/prod/JWT_SECRET`.
+
+![Simulação IAM nega ao worker a leitura de parâmetro da proto1](img/report_12_iam_ssm_05_worker_proto1_deny.png)
 
 ## 8. Como conectar / integrar
 
