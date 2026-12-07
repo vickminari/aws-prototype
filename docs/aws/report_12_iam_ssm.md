@@ -83,8 +83,9 @@ profile e grava os parâmetros como `SecureString`. Parâmetros que já existam 
 preservados; os valores nunca são impressos. O segredo de origem também é preservado
 se já tiver sido criado pelo report 14 (#83).
 
-**A execução no CloudShell e a confirmação dos recursos reais ainda estão pendentes.**
-Não há capturas de tela ou IDs de recursos registrados neste report.
+A execução no CloudShell foi concluída e as capturas compartilhadas estão na seção
+7.2. Elas mostram as policies gerenciadas anexadas, os instance profiles e os
+metadados de `/proto2/prod/`. Os IDs/ARNs dos recursos não aparecem nas capturas.
 
 ### 4.2 Adicionar a origem após a CloudFront
 
@@ -136,10 +137,11 @@ segredos. A descriptografia é feita pelo `load-env.sh` na EC2 usando a role da 
 
 | Recurso | Nome | ID/ARN |
 |---|---|---|
-| IAM role e instance profile | `proto2-app-role` | Pendente de execução na AWS |
-| IAM role e instance profile | `proto2-worker-role` | Pendente de execução na AWS |
-| Policies inline | `proto2-app-policy`, `proto2-worker-policy` | Pendente de execução na AWS |
-| Parâmetros SSM | `/proto2/prod/*` e `/proto2/infra/ORIGIN_VERIFY_SECRET` | Pendente de execução na AWS |
+| IAM role e instance profile | `proto2-app-role` | Criados; ARN não aparece na captura |
+| IAM role e instance profile | `proto2-worker-role` | Criados; ARN não aparece na captura |
+| Policies inline | `proto2-app-policy`, `proto2-worker-policy` | Aplicadas pelo script; sem ARN próprio |
+| Parâmetros SSM | `/proto2/prod/*` | 10 `SecureString`, versão 1 (captura na seção 7.3) |
+| Parâmetro SSM | `/proto2/infra/ORIGIN_VERIFY_SECRET` | Consultar metadados; não aparece na listagem de `/proto2/prod/` |
 
 ## 7. Verificação
 
@@ -159,11 +161,36 @@ profiles, o armazenamento sem impressão dos segredos, a descoberta da fila sem
 `outputs.env`, a inclusão posterior da origem CloudFront e o caminho padrão/override
 do `load-env.sh`. Eles não substituem a validação na conta AWS.
 
-### 7.2 Permissões efetivas na AWS
+### 7.2 Evidências da execução no CloudShell
 
-Após executar o script, consultar os metadados dos parâmetros como na seção 5. Todas
-as entradas gravadas pelo script devem ser `SecureString`. Não usar
-`--with-decryption`.
+As capturas confirmam as duas policies gerenciadas anexadas a cada role e a associação
+dos roles aos respectivos instance profiles:
+
+![Policies gerenciadas e instance profiles das roles proto2](img/report_12_iam_ssm_01_roles.png)
+
+A listagem de `/proto2/prod/` mostra dez parâmetros `SecureString`, todos na versão 1,
+sem exibir valores:
+
+![Metadados dos parâmetros /proto2/prod sem valores descriptografados](img/report_12_iam_ssm_02_parameters.png)
+
+`CSRF_TRUSTED_ORIGINS` ainda não aparece porque será adicionado depois da CloudFront
+(#84). A captura também não lista `/proto2/infra/ORIGIN_VERIFY_SECRET`, que fica fora
+do caminho `/proto2/prod/`.
+
+### 7.3 Metadados do segredo de origem
+
+Confirmar a existência e o tipo sem revelar o valor:
+
+```bash
+aws ssm get-parameter \
+  --name /proto2/infra/ORIGIN_VERIFY_SECRET \
+  --query 'Parameter.{Nome:Name,Tipo:Type,Versao:Version}' \
+  --output table
+```
+
+Essa verificação ainda está pendente.
+
+### 7.4 Permissões efetivas na AWS
 
 Para confirmar que o worker não consegue publicar na fila:
 
@@ -190,8 +217,7 @@ aws iam simulate-principal-policy \
   --output table
 ```
 
-Resultado esperado: `implicitDeny`. As duas simulações e a listagem real do Parameter
-Store ainda estão pendentes.
+Resultado esperado: `implicitDeny`. As duas simulações ainda estão pendentes.
 
 ## 8. Como conectar / integrar
 
