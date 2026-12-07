@@ -1450,9 +1450,11 @@ A origem da CloudFront só existe depois da #84; o CORS é criado com `localhost
 
 Aplique as regras de lifecycle no provisionamento da #79, antes de servir o upload direto. O formulário escreve em `users/_pending/`, e o `complete` copia e valida o objeto na chave definitiva. Se um POST em andamento terminar depois de o usuário confirmar a exclusão, a gravação fica restrita ao prefixo temporário e expira pelo lifecycle. Em ambientes que já emitiram formulários para a chave definitiva, drene esses uploads antes da troca de versão.
 
-### 8.12 Fila SQS (planejado, #80)
+### 8.12 Fila SQS (#80)
 
 [Report 11](aws/report_11_sqs.md), script `infra/scripts/11_sqs.sh`, responsável Gabriel Lopes.
+
+Criadas por Gabriel Lopes na #80, pelo console, em 2026-12-07, com `Project=proto2`. URL da fila (vai para `/proto2/prod/SQS_QUEUE_URL`, seção 8.14): `https://sqs.us-east-2.amazonaws.com/490711050705/proto2-media-jobs`. ARNs `arn:aws:sqs:us-east-2:490711050705:proto2-media-jobs` e `...:proto2-media-jobs-dlq`.
 
 | Item | `proto2-media-jobs` | `proto2-media-jobs-dlq` |
 |---|---|---|
