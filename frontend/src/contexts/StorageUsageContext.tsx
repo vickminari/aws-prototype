@@ -19,12 +19,15 @@ export function StorageUsageProvider({ children }: { children: ReactNode }) {
     const isLatest = () => request === lastRequest.current
     return getStorageUsage()
       .then((data) => {
-        if (!isLatest()) return
-        setUsage(data)
-        setHasError(false)
+        if (isLatest()) {
+          setUsage(data)
+          setHasError(false)
+        }
+        return data
       })
       .catch(() => {
         if (isLatest()) setHasError(true)
+        return null
       })
       .finally(() => {
         if (isLatest()) setIsLoading(false)
