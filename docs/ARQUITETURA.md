@@ -332,7 +332,7 @@ sequenceDiagram
     Note over B: Enquanto o status não for ready ou failed, a tela consulta GET /api/files/{id} a cada 5 s
 ```
 
-### 2.5 Processamento de vídeo pelo worker (#72 e #73; escala planejada, #86)
+### 2.5 Processamento de vídeo pelo worker (#72 e #73; escala pela fila, #86)
 
 ```mermaid
 sequenceDiagram
@@ -1650,11 +1650,11 @@ Atrás do ALB, o Nginx das instâncias roda no modo HTTP (sem certificado): no m
 
 O gatilho de RAM exige o CloudWatch Agent: a AWS só mede CPU sem ele. A métrica é publicada com a dimensão `AutoScalingGroupName`, para a política enxergar a média do grupo.
 
-### 8.18 Auto Scaling dos workers (planejado, #86)
+### 8.18 Auto Scaling dos workers (#86)
 
 [Report 17](aws/report_17_asg_worker.md), script `infra/scripts/17_asg_worker.sh`, responsável José Victor.
 
-**Launch template `proto2-lt-worker`:** igual ao do app, exceto tipo **`c7i-flex.large`** (2 vCPU, 4 GB, sem crédito de CPU limitando a transcodificação, ADR-028), SG `proto2-sg-worker`, instance profile `proto2-worker-role` e user data `infra/ec2/user-data-worker.sh` (sobe o `docker-compose.worker.yml`, com `RUN_MIGRATIONS=0`).
+**Launch template `proto2-lt-worker`:** AMI do Amazon Linux 2023 resolvida pelo próprio template (`resolve:ssm:` do parâmetro público, sempre a mais recente), tipo **`c7i-flex.large`** (2 vCPU, 4 GB, sem crédito de CPU limitando a transcodificação, ADR-028), SG `proto2-sg-worker`, instance profile `proto2-worker-role`, IMDSv2 com hop limit 2, gp3 de 20 GB criptografado, sem key pair e user data `infra/ec2/user-data-worker.sh`: Docker + Compose, clone em `/opt/proto2`, `load-env.sh` (`/proto2/prod/`), checkout do SHA de `IMAGE_TAG` e `docker compose -f docker-compose.worker.yml pull` e `up -d` (`RUN_MIGRATIONS=0`, seção 9.1). Sem CloudWatch Agent: a escala é pela fila, não pela RAM.
 
 **Grupo `proto2-asg-worker`:**
 
@@ -1663,20 +1663,23 @@ O gatilho de RAM exige o CloudWatch Agent: a AWS só mede CPU sem ele. A métric
 | Capacidade | mínima **0**, máxima 3 |
 | Subnets | `proto1-public-a` e `proto1-public-b` |
 | Health check | tipo EC2 (o worker não recebe tráfego) |
-| Scale-out | alarme `proto2-worker-backlog-high` em `ApproximateNumberOfMessagesVisible` da `proto2-media-jobs` (métrica de 1 min) → step scaling com capacidade exata: ≥ 1 mensagem → 1 instância; ≥ 4 → 2; ≥ 8 → 3 |
-| Scale-in | alarme `proto2-worker-backlog-empty`: `ApproximateNumberOfMessagesVisible + ApproximateNumberOfMessagesNotVisible = 0` (metric math) por 10 min → capacidade 0. Contar as "não visíveis" evita desligar um worker no meio de um job |
-| Ação agendada | mínimo 1 durante a apresentação e o teste de carga (evita a partida a frio de ~3–4 min) |
+| Scale-out | alarme `proto2-worker-backlog-high` em `ApproximateNumberOfMessagesVisible` da `proto2-media-jobs` (Maximum, métrica de 1 min, 1 período; sem dado não dispara) → política `proto2-worker-scale-out`, step scaling com capacidade exata: ≥ 1 mensagem → 1 instância; ≥ 4 → 2; ≥ 8 → 3; warm-up de 300 s |
+| Scale-in | alarme `proto2-worker-backlog-empty`: `ApproximateNumberOfMessagesVisible + ApproximateNumberOfMessagesNotVisible = 0` (metric math) por 10 min (sem dado conta como vazia) → política `proto2-worker-scale-in`, capacidade exata 0. Contar as "não visíveis" evita desligar um worker no meio de um job |
+| Ações agendadas | mínimo 1 das 08:00 às 22:00 (Brasília) no dia da apresentação (`proto2-worker-apresentacao-inicio/-fim`, 09/12) e no do teste de carga (`proto2-worker-carga-*`, criadas com `LOAD_TEST_DAY`); evitam a partida a frio de ~3–4 min |
+| Métricas do grupo | habilitadas (1 min, gratuitas): capacidade desejada e instâncias InService para as evidências |
 
-Por que não escalar pela CPU: um único job de FFmpeg já leva a CPU a 100% e criaria instâncias sem demanda; e, com mínimo 0, não há instância para medir CPU (ADR-021). No scale-in, o `SIGTERM` devolve à fila qualquer job em andamento (seção 5.10).
+Por que não escalar pela CPU: um único job de FFmpeg já leva a CPU a 100% e criaria instâncias sem demanda; e, com mínimo 0, não há instância para medir CPU (ADR-021). No scale-in, o `SIGTERM` devolve à fila qualquer job em andamento (seção 5.10). Com capacidade exata, um degrau de descida (ex.: de 3 para 2 instâncias quando as visíveis caem abaixo de 8) pode encerrar um worker ocupado: o job volta à fila e é refeito, o que a idempotência do worker permite.
 
-### 8.19 CloudWatch (planejado, #85 e #86)
+Uma fila sem atividade por ~6 h deixa de publicar métricas no CloudWatch, e elas podem levar até ~15 min para voltar: o primeiro vídeo depois de muito tempo parado pode esperar mais que a partida a frio. As ações agendadas mantêm um worker fazendo polling, e a fila ativa, nos dias de uso.
+
+### 8.19 CloudWatch (#85 planejado e #86)
 
 | Item | Uso |
 |---|---|
 | Métricas padrão | CPU das instâncias, métricas do ALB (requisições, latência, 5xx, targets saudáveis), métricas do SQS (mensagens visíveis e em processamento) |
 | CloudWatch Agent | `mem_used_percent` por `AutoScalingGroupName` (RAM para o gatilho de 80%) |
 | Alarmes | os das políticas de target tracking (criados pelo próprio Auto Scaling), `proto2-worker-backlog-high` e `proto2-worker-backlog-empty` |
-| Logs | containers com o driver `awslogs` do Docker: `/proto2/app` (api e web) e `/proto2/worker`, retenção de **7 dias**. As instâncias de ASG são efêmeras: sem isso, os logs somem quando a instância é encerrada |
+| Logs | containers com o driver `awslogs` do Docker: `/proto2/app` (api e web) e `/proto2/worker` (criado pelo `17_asg_worker.sh`, um stream por instância), retenção de **7 dias**. As instâncias de ASG são efêmeras: sem isso, os logs somem quando a instância é encerrada |
 | Evidências | gráficos de CPU, RAM, capacidade dos ASGs e backlog da fila durante o teste de carga (#88) |
 
 ---
@@ -1715,7 +1718,7 @@ O workflow usa o `GITHUB_TOKEN` com `packages: write` só no job publish; nenhum
 |---|---|---|
 | `docker-compose.yml` | dev local | `db` (postgres:16), `api` (build, hot reload, porta 8000), `elasticmq` (porta 9324) e `worker` (build do target `worker`), com volume `media` compartilhado (sprint 2, #71). O frontend roda com `npm run dev` |
 | `docker-compose.app.yml` | instâncias do ASG do app (planejado, #87) | `api` e `web` com `image: ...:${IMAGE_TAG}` (sem `build`), `env_file: .env`, `ENVIRONMENT=prod` fixo, `restart: unless-stopped`, healthcheck, logs `awslogs` em `/proto2/app`; `web` publica a porta 80 |
-| `docker-compose.worker.yml` | instâncias do ASG de workers (planejado, #87) | `worker` com `RUN_MIGRATIONS=0`, `stop_grace_period` de 60 s (tempo para devolver o job à fila), logs `awslogs` em `/proto2/worker` |
+| `docker-compose.worker.yml` | instâncias do ASG de workers (#86) | `worker` com `image: ...-worker:${IMAGE_TAG}` (sem `build`), `env_file: .env`, `RUN_MIGRATIONS=0`, `restart: unless-stopped`, `stop_grace_period` de 60 s (tempo para devolver o job à fila), logs `awslogs` em `/proto2/worker`. Sem `ENVIRONMENT=prod` fixo (ADR-035) |
 | `docker-compose.prod.yml` | `proto1-app` (sprint 1) | `api`, `web` e `certbot`; **removido do repositório depois do cutover** (#87) |
 
 **Nginx na sprint 2 (planejado, #87):** só HTTP na porta 80 (TLS termina na CloudFront). Saem `https.conf`, `http-redirect.conf`, `40-https.sh` e o serviço `certbot`. O `app.conf` mantém SPA (`try_files $uri /index.html`), proxy de `/api/` para `http://api:8000`, gzip e os headers `X-Content-Type-Options`, `X-Frame-Options` e `Referrer-Policy`. Passa a enviar `X-Forwarded-Proto: https` à API, para que URLs e redirects gerados pelo FastAPI saiam em HTTPS. O `client_max_body_size 3m` continua: só o avatar passa pela API; a mídia vai direto ao S3.
@@ -2169,5 +2172,8 @@ Nota (sprint 2): encerrado para o código novo pelo ADR-030.
 
 **ADR-034 — Detalhes do processamento de áudio (issue #74)** | 2026-12-01 | Aceita
 *Contexto:* a issue #74 fixa as propriedades do áudio (duração, bitrate, taxa de amostragem, canais, codec), a reprodução do original e, como desejável, a capa embutida. Ficaram em aberto: o que fazer quando o contêiner não informa duração ou bitrate, se o áudio tem limite de duração como o vídeo, e se uma capa ilegível deve derrubar o processamento. *Decisão:* (1) duração e bitrate vêm do contêiner (`format`) e, na falta, da faixa de áudio; sem duração → `INVALID_MEDIA`, como no vídeo; (2) sem limite de duração para áudio: a cota e o `MAX_UPLOAD_BYTES` (100 MB) já limitam o arquivo, e o ffprobe não decodifica o conteúdo; (3) a capa embutida (faixa `attached_pic`) é extraída com o mesmo comando da miniatura do vídeo, agora em `ffmpeg.extract_frame`; (4) se a extração da capa falhar, o áudio segue `ready` sem miniatura (a capa é opcional e não deve virar `failed`); (5) o original é reproduzido sem conversão, com a limitação do OGG/Vorbis no Safari antigo documentada. *Alternativas:* transcodificar tudo para MP3/AAC (mais CPU e um arquivo a mais por áudio, só para atender o Safari antigo); falhar o áudio inteiro quando a capa é ilegível. *Consequências:* o worker faz uma chamada ao ffprobe por áudio e, só quando há capa, uma ao ffmpeg; os helpers de leitura do JSON do ffprobe ficam em `ffmpeg.py`, compartilhados entre áudio e vídeo.
+
+**ADR-035 — Detalhes do ASG de workers não fixados no ADR-021 (issue #86)** | 2026-12-07 | Aceita (complementa o ADR-021)
+*Contexto:* ao montar o `proto2-asg-worker` ficaram em aberto o `ENVIRONMENT` do worker, a origem da AMI, o tratamento de métrica ausente nos alarmes e a janela das ações agendadas. O `docker-compose.prod.yml` fixa `ENVIRONMENT=prod` na API, e o backend, em `prod`, exige `CSRF_TRUSTED_ORIGINS` com HTTPS, gravado só depois da CloudFront (#84). *Decisão:* (1) o `docker-compose.worker.yml` não fixa `ENVIRONMENT`: no backend ele só decide o nome e o `Secure` do cookie de sessão e as validações de JWT e CSRF, que o worker não usa; assim o worker sobe e escala sem depender da #84; (2) a AMI vem de `resolve:ssm:` no launch template, e cada instância nova usa o Amazon Linux 2023 mais recente; (3) no alarme `high`, métrica ausente não dispara; no `empty`, conta como fila vazia (uma fila sem atividade para de publicar métricas, e não há o que processar); (4) as ações agendadas valem das 08:00 às 22:00 (Brasília) do dia, levando o mínimo a 1 e depois a 0, sem mexer na desejada: no fim, o alarme `empty` desliga o worker só quando a fila estiver vazia, sem interromper job; (5) sem CloudWatch Agent nos workers, porque a escala é pela fila; (6) o user data faz checkout do SHA de `IMAGE_TAG`, então esse SHA precisa conter o `docker-compose.worker.yml` e ter imagens no GHCR. *Alternativas:* fixar `prod` e gravar `CSRF_TRUSTED_ORIGINS` provisório (parâmetro da #84 com valor falso); AMI fixa no template (exigiria versão nova a cada atualização); janela de 24 h (mais ~14 h de instância por dia de uso). *Consequências:* o worker em produção roda com o `ENVIRONMENT` padrão (`dev`), sem efeito no processamento; os segredos de produção continuam vindo de `/proto2/prod/`; antes do merge da #86, o `IMAGE_TAG` precisa apontar para um commit da branch com imagens publicadas por `workflow_dispatch` (report 17, seção 2).
 
 <!-- Novas decisões: adicionar abaixo, numeração sequencial -->
