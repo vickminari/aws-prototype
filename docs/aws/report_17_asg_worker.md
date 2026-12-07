@@ -24,10 +24,10 @@ Ligar os workers de processamento de mídia só quando há trabalho. Vídeos e �
 
 | Recurso | Report | Como o script encontra |
 |---|---|---|
-| `proto1-vpc`, `proto1-public-a` e `proto1-public-b` | 01 (#17) | Tag `Name` |
+| `proto1-vpc` (`vpc-0e3944afb658f063f`), `proto1-public-a` (`subnet-020460f423e4aa900`) e `proto1-public-b` (`subnet-030019050f42c15e0`) | 01 (#17) | Tag `Name` |
 | `proto2-media-jobs` (e a DLQ, pelo redrive) | 11 (#80) | `get-queue-url` pelo nome |
 | `proto2-worker-role` (instance profile, com `AmazonSSMManagedInstanceCore` e `CloudWatchAgentServerPolicy`) e `/proto2/prod/*` | 12 (#81) | Nome do instance profile; o script confere as duas policies |
-| `proto2-sg-worker` (sem entrada) e a regra 5432 no `proto1-sg-db` | 13 (#82) | Nome do SG dentro da `proto1-vpc` |
+| `proto2-sg-worker` (`sg-0cf3cbd4c92f10d5c`, sem entrada) e a regra 5432 no `proto1-sg-db` | 13 (#82) | Nome do SG dentro da `proto1-vpc` |
 | Imagem `ghcr.io/vickminari/aws-prototype-worker:<sha>` | #65 | Pelo `IMAGE_TAG`, no user data |
 | Parâmetro `/proto2/prod/IMAGE_TAG` | #87 (atualizado pelo `18_deploy.sh`) | O script para se ele não existir |
 
