@@ -293,7 +293,24 @@ Do envio ao worker com a mensagem: **3 min 45 s**, dentro do RNF-06 (< 5 min). A
 
 **Falha → DLQ.** O job falhou com `relation "media_objects" does not exist`: o RDS ainda não tem as tabelas da sprint 2, porque as migrações só rodam quando a API sobe (#85, #87), e não podem ser aplicadas antes de parar a `proto1-app` (ARQ §9.5). Para o worker é um erro transitório: a mensagem não é apagada e volta à fila depois do visibility timeout (30 min), a cada recebimento. Enquanto isso, o alarme `empty` fica em OK (a mensagem conta como em processamento) e o grupo continua com 1 instância.
 
-<!-- PREENCHER: recebimentos 2 e 3, chegada na DLQ, ALARM do empty e encerramento da instância (scale-in) -->
+Continuação (2026-12-08, UTC):
+
+| Horário | Evento | Desde o envio |
+|---|---|---|
+| 00:29:32 | Recebimento 2 de 3, mesmo erro | 33:45 |
+| 00:59:32 | Recebimento 3 de 3, mesmo erro; o worker tenta marcar o arquivo `failed` (`PROCESSING_ERROR`), mas esse `UPDATE` também falha por falta da tabela | 1:03:45 |
+| 01:29:32–01:29:54 | Visibility timeout vence; no recebimento seguinte o redrive move a mensagem para a `proto2-media-jobs-dlq` (DLQ com 1 mensagem às 01:29:54; fila principal 0/0) | ~1:34 |
+| 01:41:26 | `proto2-worker-backlog-empty`: OK → **ALARM** (10 períodos com visíveis + em processamento = 0); política `proto2-worker-scale-in` executada, desejada 1 → 0 | 1:45:39 |
+| 01:41:34 | ASG seleciona `i-0c0277b4d6d93fd71` para encerrar (*Terminating EC2 instance*) | 1:45:47 |
+| 01:41:36 | Log do worker: `Sinal SIGTERM recebido; encerrando` | 1:45:49 |
+| 01:41:53 | Log do worker: `Worker encerrado` (17 s, dentro dos 60 s do `stop_grace_period`) | 1:46:06 |
+| 01:42:16 | Atividade de término concluída; grupo em 0 desejadas / 0 instâncias | 1:46:29 |
+
+Resultado: os três recebimentos acontecem a cada 30 min (visibility timeout), a mensagem vai para a DLQ depois do 3º, como configurado no report 11 (`maxReceiveCount` 3), e o scale-in acontece ~12 min depois de a fila esvaziar (10 períodos de 1 min mais o atraso da métrica). O encerramento é limpo: o worker recebe o SIGTERM do Docker e sai sem job em andamento. A instância ficou ligada 1 h 44 min (23:58:16 a 01:42:16), quase toda esperando os recebimentos da mensagem com falha; com o banco pronto, o job teria terminado no 1º recebimento e o grupo voltaria a 0 cerca de 12 min depois.
+
+Observação: ao ser criado (23:55:26), o `empty` foi direto para ALARM (sem dados = violando) e executou a política com o grupo já em 0, o que não muda nada; às 23:58:26 voltou a OK, quando a mensagem passou a contar.
+
+Conferência final por CLI: `proto2-media-jobs-dlq` com `ApproximateNumberOfMessages` = 1, `proto2-asg-worker` com 0/0, `empty` em ALARM e `high` em OK. A mensagem de teste fica na DLQ até o purge do teardown (report 08), ou pode ser apagada com `aws sqs purge-queue` na DLQ.
 
 Na instância, enquanto ela existe (Session Manager, sem porta 22):
 
@@ -308,7 +325,7 @@ E no CloudWatch Logs, `/proto2/worker`, stream com o ID da instância: `Worker p
 
 **Ponta a ponta com vídeo** (depende do app no ar: #83, #84 e #85). Com o ASG em 0, enviar um vídeo curto pela interface: a instância sobe, o vídeo passa de `queued` a `processing` e `ready` com as versões, e o grupo volta a 0 depois de 10 min. Registrar o tempo do upload até `ready` (RNF-04 e RNF-06) e os prints do CloudWatch e das atividades do ASG.
 
-**Mensagem com falha vai para a DLQ.** Também depende do app: enviar um vídeo com o ASG em 0 e, antes de a instância subir, apagar o original no S3 (o objeto do `storage_key`, em `users/<uid>/videos/<id>/`). O download falha (erro transitório) em cada recebimento; no 3º o worker marca o arquivo `failed` (`PROCESSING_ERROR`), e o redrive move a mensagem para a `proto2-media-jobs-dlq` no recebimento seguinte. Entre os recebimentos a mensagem fica invisível pelos 30 min do visibility timeout, então o teste leva cerca de 1h30. O redrive em si já foi verificado no report 11 (seção 7).
+**Mensagem com falha vai para a DLQ.** Já verificado acima, com uma falha real no worker (banco sem as tabelas): três recebimentos com 30 min de intervalo e a mensagem na `proto2-media-jobs-dlq` depois do 3º. Com o app no ar, a única diferença esperada é que o worker consegue marcar o arquivo `failed` no 3º recebimento.
 
 ```text
 <!-- PREENCHER quando o app estiver no ar -->
