@@ -1603,6 +1603,8 @@ Atrás do ALB, o Nginx das instâncias roda no modo HTTP (sem certificado): no m
 1. **PoC na frente da `proto1-app`:** origem `52-15-241-143.sslip.io` (HTTPS, certificado Let's Encrypt), `https://<dist>.cloudfront.net` acrescentada a `/proto1/prod/CSRF_TRUSTED_ORIGINS` e deploy da `proto1-app`. Valida cadastro, login, CSRF e cookie `__Host-` pelo domínio da CloudFront antes de existir ALB.
 2. **Versão final na frente do ALB** (depois da #83).
 
+**PoC concluída em 2026-12-08** (Gabriel Lopes, pelo console; [report 15](aws/report_15_cloudfront.md), seções 4.1 e 7.1): distribuição `proto2-cdn-poc` (`EKBEILLIVPB4U`, `https://dtc04jzwbvzxu.cloudfront.net`), com `Project=proto2`, origem `52-15-241-143.sslip.io` (HTTPS only, TLSv1.2), os comportamentos da tabela abaixo e sem header secreto nem response headers policy (o HSTS ainda vem do Nginx da proto1). O endereço entrou em `/proto1/prod/CSRF_TRUSTED_ORIGINS` (retag `Project=proto2`, `PreviousProject=proto1`) e os containers da `proto1-app` foram recriados sem rebuild (seção 9.2). Cadastro, login, escrita com CSRF e logout funcionaram pelo domínio da CloudFront. A PoC sai do ar com a `proto1-app` no cutover (#87) e é apagada no teardown (#26).
+
 | Item | Valor |
 |---|---|
 | Comentário / tags | `proto2-cdn`, `Project=proto2` |
