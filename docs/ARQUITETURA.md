@@ -522,7 +522,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   ├── 12_iam_ssm.sh         # (sprint 2) #81
 │   │   ├── 13_security_groups.sh # (sprint 2) #82
 │   │   ├── 14_alb.sh             # (sprint 2) #83
-│   │   ├── 15_cloudfront.sh      # (sprint 2) #84
+│   │   ├── 15_cloudfront.sh      # (sprint 2) #84: cria a proto2-cdn a partir de infra/cloudfront/
 │   │   ├── 16_asg_app.sh         # (sprint 2) #85
 │   │   ├── 17_asg_worker.sh      # (sprint 2) #86
 │   │   ├── 18_deploy.sh          # (sprint 2) #87: grava IMAGE_TAG e dispara o instance refresh
@@ -531,9 +531,11 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   ├── user-data.sh          # bootstrap da proto1-app (sprint 1)
 │   │   ├── user-data-app.sh      # (sprint 2) bootstrap das instâncias do ASG do app
 │   │   ├── user-data-worker.sh   # (sprint 2) bootstrap das instâncias do ASG de workers
-│   │   ├── cloudwatch-agent.json # (sprint 2) métrica mem_used_percent por ASG
+│   │   ├── cloudwatch-agent.json # (sprint 2) métrica mem_used_percent por ASG e log do user data do app
 │   │   ├── load-env.sh           # lê o Parameter Store → gera .env; PARAM_PATH configurável (sprint 2, #81)
 │   │   └── deploy.sh             # deploy da proto1-app (sprint 1; removido depois do cutover)
+│   ├── cloudfront/
+│   │   └── proto2-cdn.json       # (sprint 2) #84: configuração da distribuição, com marcadores preenchidos pelo script
 │   ├── dev/
 │   │   └── elasticmq.conf        # (sprint 2) filas locais compatíveis com SQS
 │   └── policies/
@@ -1596,44 +1598,49 @@ O ALB só aceita a CloudFront por duas barreiras: o SG (prefix list) e o header 
 
 Atrás do ALB, o Nginx das instâncias roda no modo HTTP (sem certificado): no modo com certificado, `/api/health/live` receberia 301 e a instância nunca ficaria saudável.
 
-### 8.16 CloudFront (planejado, #84)
+### 8.16 CloudFront (#84)
 
 [Report 15](aws/report_15_cloudfront.md), script `infra/scripts/15_cloudfront.sh`, responsável Gabriel Lopes. Feito em duas etapas:
 
 1. **PoC na frente da `proto1-app`:** origem `52-15-241-143.sslip.io` (HTTPS, certificado Let's Encrypt), `https://<dist>.cloudfront.net` acrescentada a `/proto1/prod/CSRF_TRUSTED_ORIGINS` e deploy da `proto1-app`. Valida cadastro, login, CSRF e cookie `__Host-` pelo domínio da CloudFront antes de existir ALB.
-2. **Versão final na frente do ALB** (depois da #83).
+2. **Versão final na frente do ALB** (depois da #83), criada pelo script a partir de `infra/cloudfront/proto2-cdn.json`.
+
+**PoC concluída em 2026-12-08** (Gabriel Lopes, pelo console; [report 15](aws/report_15_cloudfront.md), seções 4.1 e 7.1): distribuição `proto2-cdn-poc` (`EKBEILLIVPB4U`, `https://dtc04jzwbvzxu.cloudfront.net`), com `Project=proto2`, origem `52-15-241-143.sslip.io` (HTTPS only, TLSv1.2), os comportamentos da tabela abaixo e sem header secreto nem response headers policy (o HSTS ainda vem do Nginx da proto1). O endereço entrou em `/proto1/prod/CSRF_TRUSTED_ORIGINS` (retag `Project=proto2`, `PreviousProject=proto1`) e os containers da `proto1-app` foram recriados sem rebuild (seção 9.2). Cadastro, login, escrita com CSRF e logout funcionaram pelo domínio da CloudFront. A PoC sai do ar com a `proto1-app` no cutover (#87) e é apagada no teardown (#26).
+
+**Versão final criada em 2026-12-08** (Gabriel Lopes, pelo `15_cloudfront.sh` no CloudShell; [report 15](aws/report_15_cloudfront.md), seções 4.2 e 7.2): distribuição `proto2-cdn` (`E1E4PFN2G17WF5`), endereço público **`https://d650hdzjflpz8.cloudfront.net`**, com a configuração da tabela abaixo e tags `Name=proto2-cdn`, `Project=proto2`, `Owner=Gabriel`. O endereço está em `/proto2/prod/CSRF_TRUSTED_ORIGINS` (seção 8.14) e no CORS do `proto2-media-<sufixo>` (seção 8.11). Verificado até o ALB: `/api/health/live` responde 503 do próprio ALB (header aceito, `proto2-tg-app` vazio até a #85) com HSTS de 1 ano; o ALB direto não responde fora da CloudFront. O login pelo navegador é verificado no deploy (#87).
 
 | Item | Valor |
 |---|---|
-| Comentário / tags | `proto2-cdn`, `Project=proto2` |
-| Domínio | `<dist>.cloudfront.net` com o certificado padrão da CloudFront (ADR-020) |
+| Comentário / tags | `proto2-cdn`; `Name=proto2-cdn`, `Project=proto2`, `Owner=Gabriel` |
+| Domínio | `d650hdzjflpz8.cloudfront.net` com o certificado padrão da CloudFront (ADR-020) |
 | Origem | DNS do `proto2-alb`, **HTTP only**, porta 80, header customizado `X-Origin-Verify: <segredo>` |
 | Behavior `/api/*` | todos os métodos (GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE); cache policy `CachingDisabled`; origin request policy **`AllViewerExceptHostHeader`** (encaminha cookies, query strings e cabeçalhos como `Origin` e `X-CSRF-Token`, mas não o `Host`) |
 | Behavior `/assets/*` | `CachingOptimized` (arquivos do build do Vite têm hash no nome) |
 | Behavior padrão (`index.html` e rotas da SPA) | `CachingDisabled` + `AllViewerExceptHostHeader` |
 | Viewer protocol | redirect HTTP → HTTPS |
-| Response headers policy | `SecurityHeadersPolicy` gerenciada (HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`); o HSTS sai do Nginx |
+| Response headers policy | `SecurityHeadersPolicy` gerenciada nos três behaviors (HSTS `max-age=31536000`, `X-Content-Type-Options`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`); o HSTS sai do Nginx |
 | Price class | `PriceClass_100` (América do Norte e Europa; mais barata) |
 | Origin response timeout | 30 s (padrão; o upload não passa pela CloudFront) |
 
 **Por que `AllViewerExceptHostHeader`:** no PoC a origem é HTTPS, e encaminhar o `Host` da CloudFront faria a CloudFront validar o certificado da origem contra `<dist>.cloudfront.net`, o que falha. A API não usa o `Host` (o CSRF compara só o `Origin`), então a mesma política serve às duas etapas.
 
-### 8.17 Auto Scaling do app (planejado, #85)
+### 8.17 Auto Scaling do app (#85)
 
-[Report 16](aws/report_16_asg_app.md), script `infra/scripts/16_asg_app.sh`, responsável Jailson Zarur.
+[Report 16](aws/report_16_asg_app.md), script `infra/scripts/16_asg_app.sh`, responsável Jailson Zarur. O script, o user data, o compose e a configuração do agente estão implementados e testados fora da AWS (report 16, seção 7.1); os recursos passam a existir na execução do report 16, que registra os IDs.
 
 **Launch template `proto2-lt-app`:**
 
 | Item | Valor |
 |---|---|
-| AMI | Amazon Linux 2023 (x86_64), a mais recente (via parâmetro público do SSM) |
+| AMI | Amazon Linux 2023 (x86_64), a mais recente, resolvida pelo próprio template (`resolve:ssm:` do parâmetro público) |
 | Tipo | `t3.small` (2 vCPU, 2 GB), CPU credits **`unlimited`** (ADR-028) |
+| Monitoramento | detalhado (CPU a cada 1 min, ADR-036) |
 | SG | `proto2-sg-app` |
 | IAM instance profile | `proto2-app-role` |
 | IMDS | v2 obrigatório, hop limit 2 (a API em container recebe as credenciais da role, ADR-013) |
 | Disco | 20 GB gp3, criptografado, apagado com a instância |
 | Key pair | nenhum (Session Manager) |
-| User data | `infra/ec2/user-data-app.sh`: instala Docker e o plugin Compose e o CloudWatch Agent (`infra/ec2/cloudwatch-agent.json`); clona o repositório público em `/opt/proto2`; roda `load-env.sh` (`PARAM_PATH=/proto2/prod/`); faz checkout do SHA de `IMAGE_TAG`; `docker compose -f docker-compose.app.yml pull` e `up -d` |
+| User data | `infra/ec2/user-data-app.sh`: lê o ID da instância e a região no metadata; instala Docker e o plugin Compose; lê `/proto2/prod/IMAGE_TAG`, clona o repositório público em `/opt/proto2` e faz checkout desse SHA; instala e inicia o CloudWatch Agent (`infra/ec2/cloudwatch-agent.json`); roda `load-env.sh` (`PARAM_PATH=/proto2/prod/`); `docker compose -f docker-compose.app.yml pull` e `up -d --wait` |
 
 **Grupo `proto2-asg-app`:**
 
@@ -1643,12 +1650,15 @@ Atrás do ALB, o Nginx das instâncias roda no modo HTTP (sem certificado): no m
 | Subnets | `proto1-public-a` e `proto1-public-b` |
 | Target group | `proto2-tg-app` |
 | Health check | tipo **ELB** (usa o `/api/health/live`), grace period 300 s |
-| Política 1 | target tracking em `ASGAverageCPUUtilization` = **80%** |
-| Política 2 | target tracking em métrica customizada `CWAgent / mem_used_percent` (agregada por `AutoScalingGroupName`) = **80%** |
-| Warm-up | 300 s |
-| Ações agendadas (**padrão da sprint**, ADR-032) | desejada 0 de madrugada e 1 de manhã, todos os dias; nos dias sem uso, fica em 0 (seção 13) |
+| Política 1 | `proto2-app-cpu-80`: target tracking em `ASGAverageCPUUtilization` = **80%** |
+| Política 2 | `proto2-app-mem-80`: target tracking em métrica customizada `CWAgent / mem_used_percent` (agregada por `AutoScalingGroupName`, estatística `Average`) = **80%** |
+| Warm-up | 300 s (padrão do grupo) |
+| Ações agendadas (**padrão da sprint**, ADR-032) | `proto2-app-noite`: mínimo e desejada 0 às 00:00; `proto2-app-manha`: mínimo e desejada 1 às 07:00 (horário de Brasília, todos os dias). Nos dias sem uso, apaga-se a ação da manhã e o grupo fica em 0 (report 16, seção 8; seção 13) |
+| Métricas do grupo | habilitadas (1 min, gratuitas): capacidade desejada e instâncias InService para as evidências |
 
-O gatilho de RAM exige o CloudWatch Agent: a AWS só mede CPU sem ele. A métrica é publicada com a dimensão `AutoScalingGroupName`, para a política enxergar a média do grupo.
+O gatilho de RAM exige o CloudWatch Agent: a AWS só mede CPU sem ele. A métrica é publicada com a dimensão `AutoScalingGroupName`, para a política enxergar a média do grupo. Com as duas políticas, o grupo cresce se qualquer uma pedir e só encolhe quando as duas permitem.
+
+A primeira instância do grupo aplica as migrações pendentes no RDS; por isso a `proto1-app` é parada antes de o `16_asg_app.sh` rodar (seção 9.5). O script confere, antes de criar qualquer recurso, que o SHA de `IMAGE_TAG` tem as imagens `api` e `web` no GHCR e contém o `docker-compose.app.yml`.
 
 ### 8.18 Auto Scaling dos workers (#86)
 
@@ -1672,12 +1682,12 @@ Por que não escalar pela CPU: um único job de FFmpeg já leva a CPU a 100% e c
 
 Uma fila sem atividade por ~6 h deixa de publicar métricas no CloudWatch, e elas podem levar até ~15 min para voltar: o primeiro vídeo depois de muito tempo parado pode esperar mais que a partida a frio. As ações agendadas mantêm um worker fazendo polling, e a fila ativa, nos dias de uso.
 
-### 8.19 CloudWatch (#85 planejado e #86)
+### 8.19 CloudWatch (#85 e #86)
 
 | Item | Uso |
 |---|---|
 | Métricas padrão | CPU das instâncias, métricas do ALB (requisições, latência, 5xx, targets saudáveis), métricas do SQS (mensagens visíveis e em processamento) |
-| CloudWatch Agent | `mem_used_percent` por `AutoScalingGroupName` (RAM para o gatilho de 80%) |
+| CloudWatch Agent | `mem_used_percent` por `AutoScalingGroupName` (RAM para o gatilho de 80%) e por `InstanceId`; envia o log do user data do app para `/proto2/app`, stream `user-data/<instância>` (#85) |
 | Alarmes | os das políticas de target tracking (criados pelo próprio Auto Scaling), `proto2-worker-backlog-high` e `proto2-worker-backlog-empty` |
 | Logs | containers com o driver `awslogs` do Docker: `/proto2/app` (api e web) e `/proto2/worker` (criado pelo `17_asg_worker.sh`, um stream por instância), retenção de **7 dias**. As instâncias de ASG são efêmeras: sem isso, os logs somem quando a instância é encerrada |
 | Evidências | gráficos de CPU, RAM, capacidade dos ASGs e backlog da fila durante o teste de carga (#88) |
@@ -1717,7 +1727,7 @@ O workflow usa o `GITHUB_TOKEN` com `packages: write` só no job publish; nenhum
 | Arquivo | Onde | Serviços |
 |---|---|---|
 | `docker-compose.yml` | dev local | `db` (postgres:16), `api` (build, hot reload, porta 8000), `elasticmq` (porta 9324) e `worker` (build do target `worker`), com volume `media` compartilhado (sprint 2, #71). O frontend roda com `npm run dev` |
-| `docker-compose.app.yml` | instâncias do ASG do app (planejado, #87) | `api` e `web` com `image: ...:${IMAGE_TAG}` (sem `build`), `env_file: .env`, `ENVIRONMENT=prod` fixo, `restart: unless-stopped`, healthcheck, logs `awslogs` em `/proto2/app`; `web` publica a porta 80 |
+| `docker-compose.app.yml` | instâncias do ASG do app (#85) | `api` e `web` com `image: ...:${IMAGE_TAG}` (sem `build`), `env_file: .env`, `ENVIRONMENT=prod` fixo, `RUN_MIGRATIONS=1`, `restart: unless-stopped`, healthcheck em `/api/health/live`, logs `awslogs` em `/proto2/app` (streams `api/<instância>` e `web/<instância>`); `web` publica só a porta 80, sem `certbot` |
 | `docker-compose.worker.yml` | instâncias do ASG de workers (#86) | `worker` com `image: ...-worker:${IMAGE_TAG}` (sem `build`), `env_file: .env`, `RUN_MIGRATIONS=0`, `restart: unless-stopped`, `stop_grace_period` de 60 s (tempo para devolver o job à fila), logs `awslogs` em `/proto2/worker`. Sem `ENVIRONMENT=prod` fixo (ADR-035) |
 | `docker-compose.prod.yml` | `proto1-app` (sprint 1) | `api`, `web` e `certbot`; **removido do repositório depois do cutover** (#87) |
 
@@ -2175,5 +2185,8 @@ Nota (sprint 2): encerrado para o código novo pelo ADR-030.
 
 **ADR-035 — Detalhes do ASG de workers não fixados no ADR-021 (issue #86)** | 2026-12-07 | Aceita (complementa o ADR-021)
 *Contexto:* ao montar o `proto2-asg-worker` ficaram em aberto o `ENVIRONMENT` do worker, a origem da AMI, o tratamento de métrica ausente nos alarmes e a janela das ações agendadas. O `docker-compose.prod.yml` fixa `ENVIRONMENT=prod` na API, e o backend, em `prod`, exige `CSRF_TRUSTED_ORIGINS` com HTTPS, gravado só depois da CloudFront (#84). *Decisão:* (1) o `docker-compose.worker.yml` não fixa `ENVIRONMENT`: no backend ele só decide o nome e o `Secure` do cookie de sessão e as validações de JWT e CSRF, que o worker não usa; assim o worker sobe e escala sem depender da #84; (2) a AMI vem de `resolve:ssm:` no launch template, e cada instância nova usa o Amazon Linux 2023 mais recente; (3) no alarme `high`, métrica ausente não dispara; no `empty`, conta como fila vazia (uma fila sem atividade para de publicar métricas, e não há o que processar); (4) as ações agendadas valem das 08:00 às 22:00 (Brasília) do dia, levando o mínimo a 1 e depois a 0, sem mexer na desejada: no fim, o alarme `empty` desliga o worker só quando a fila estiver vazia, sem interromper job; (5) sem CloudWatch Agent nos workers, porque a escala é pela fila; (6) o user data faz checkout do SHA de `IMAGE_TAG`, então esse SHA precisa conter o `docker-compose.worker.yml` e ter imagens no GHCR. *Alternativas:* fixar `prod` e gravar `CSRF_TRUSTED_ORIGINS` provisório (parâmetro da #84 com valor falso); AMI fixa no template (exigiria versão nova a cada atualização); janela de 24 h (mais ~14 h de instância por dia de uso). *Consequências:* o worker em produção roda com o `ENVIRONMENT` padrão (`dev`), sem efeito no processamento; os segredos de produção continuam vindo de `/proto2/prod/`; antes do merge da #86, o `IMAGE_TAG` precisa apontar para um commit da branch com imagens publicadas por `workflow_dispatch` (report 17, seção 2).
+
+**ADR-036 — Detalhes do ASG do app não fixados nos ADR-025, ADR-028 e ADR-032 (issue #85)** | 2026-12-08 | Aceita (complementa o ADR-028 e o ADR-032)
+*Contexto:* ao montar o `proto2-asg-app` ficaram em aberto a frequência da métrica de CPU, a ordem do user data, o que fazer se o CloudWatch Agent falhar, onde ver o log de uma instância que o ASG já substituiu, o health check dos containers e os horários da escala agendada. *Decisão:* (1) **monitoramento detalhado** no launch template: no básico a CPU chega ao CloudWatch a cada 5 min, e o RNF-05 pede o gatilho em 3 min; (2) o user data lê o `IMAGE_TAG` direto da Parameter Store e faz o checkout **antes** de usar qualquer arquivo do repositório, para o compose, o `load-env.sh` e a configuração do agente serem os da mesma versão das imagens; (3) a falha do CloudWatch Agent **não impede** o site de subir (só a escala por memória fica sem dados; a por CPU não depende dele); (4) o agente envia o log do user data para `/proto2/app` (`user-data/<instância>`), porque uma instância que não fica saudável é encerrada pelo ASG junto com o log local; (5) o health check dos containers usa `/api/health/live`, como o ALB (ADR-027), e não o `/api/health` com banco do `docker-compose.prod.yml`; (6) a métrica de memória sai com as dimensões `AutoScalingGroupName` e `InstanceId` e agregação pelo grupo; (7) escala agendada às 00:00 (0 instâncias) e às 07:00 (1), horário de Brasília, com `NIGHTLY_SCHEDULE=0` para não criá-la; (8) o `16_asg_app.sh` confere no GHCR e no GitHub o SHA de `IMAGE_TAG` antes de criar recursos e espera a primeira instância ficar saudável. *Alternativas:* monitoramento básico (gratuito, mas o gatilho de CPU levaria mais de 5 min); rodar o `load-env.sh` da branch padrão antes do checkout (versões diferentes do script e das imagens); tratar a falha do agente como erro fatal (derrubaria o site por causa de uma métrica); uma política única com métrica combinada (a ERS pede "CPU ou RAM"). *Consequências:* ~US$ 2,10 por instância-mês de monitoramento detalhado, proporcional às horas ligadas; um SHA errado em `IMAGE_TAG` é recusado pelo script em vez de gerar um grupo que cria e encerra instâncias em laço; de madrugada o endereço público responde 503 até a ação da manhã ou até alguém religar o grupo à mão.
 
 <!-- Novas decisões: adicionar abaixo, numeração sequencial -->

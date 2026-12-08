@@ -1,0 +1,94 @@
+{
+  "DistributionConfig": {
+    "CallerReference": "__CALLER_REFERENCE__",
+    "Comment": "proto2-cdn",
+    "Enabled": true,
+    "PriceClass": "PriceClass_100",
+    "HttpVersion": "http2",
+    "IsIPV6Enabled": true,
+    "DefaultRootObject": "",
+    "Origins": {
+      "Quantity": 1,
+      "Items": [
+        {
+          "Id": "proto2-alb",
+          "DomainName": "__ALB_DNS__",
+          "OriginPath": "",
+          "CustomHeaders": {
+            "Quantity": 1,
+            "Items": [
+              { "HeaderName": "X-Origin-Verify", "HeaderValue": "__ORIGIN_SECRET__" }
+            ]
+          },
+          "CustomOriginConfig": {
+            "HTTPPort": 80,
+            "HTTPSPort": 443,
+            "OriginProtocolPolicy": "http-only",
+            "OriginSslProtocols": { "Quantity": 1, "Items": ["TLSv1.2"] },
+            "OriginReadTimeout": 30,
+            "OriginKeepaliveTimeout": 5
+          },
+          "ConnectionAttempts": 3,
+          "ConnectionTimeout": 10,
+          "OriginShield": { "Enabled": false }
+        }
+      ]
+    },
+    "DefaultCacheBehavior": {
+      "TargetOriginId": "proto2-alb",
+      "ViewerProtocolPolicy": "redirect-to-https",
+      "AllowedMethods": {
+        "Quantity": 2,
+        "Items": ["GET", "HEAD"],
+        "CachedMethods": { "Quantity": 2, "Items": ["GET", "HEAD"] }
+      },
+      "Compress": true,
+      "CachePolicyId": "__CACHING_DISABLED__",
+      "OriginRequestPolicyId": "__ALL_VIEWER_EXCEPT_HOST__",
+      "ResponseHeadersPolicyId": "__SECURITY_HEADERS__"
+    },
+    "CacheBehaviors": {
+      "Quantity": 2,
+      "Items": [
+        {
+          "PathPattern": "/api/*",
+          "TargetOriginId": "proto2-alb",
+          "ViewerProtocolPolicy": "redirect-to-https",
+          "AllowedMethods": {
+            "Quantity": 7,
+            "Items": ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"],
+            "CachedMethods": { "Quantity": 2, "Items": ["GET", "HEAD"] }
+          },
+          "Compress": true,
+          "CachePolicyId": "__CACHING_DISABLED__",
+          "OriginRequestPolicyId": "__ALL_VIEWER_EXCEPT_HOST__",
+          "ResponseHeadersPolicyId": "__SECURITY_HEADERS__"
+        },
+        {
+          "PathPattern": "/assets/*",
+          "TargetOriginId": "proto2-alb",
+          "ViewerProtocolPolicy": "redirect-to-https",
+          "AllowedMethods": {
+            "Quantity": 2,
+            "Items": ["GET", "HEAD"],
+            "CachedMethods": { "Quantity": 2, "Items": ["GET", "HEAD"] }
+          },
+          "Compress": true,
+          "CachePolicyId": "__CACHING_OPTIMIZED__",
+          "ResponseHeadersPolicyId": "__SECURITY_HEADERS__"
+        }
+      ]
+    },
+    "ViewerCertificate": { "CloudFrontDefaultCertificate": true },
+    "Restrictions": {
+      "GeoRestriction": { "RestrictionType": "none", "Quantity": 0 }
+    }
+  },
+  "Tags": {
+    "Items": [
+      { "Key": "Name", "Value": "proto2-cdn" },
+      { "Key": "Project", "Value": "proto2" },
+      { "Key": "Owner", "Value": "__OWNER__" }
+    ]
+  }
+}
