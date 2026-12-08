@@ -522,7 +522,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   ├── 12_iam_ssm.sh         # (sprint 2) #81
 │   │   ├── 13_security_groups.sh # (sprint 2) #82
 │   │   ├── 14_alb.sh             # (sprint 2) #83
-│   │   ├── 15_cloudfront.sh      # (sprint 2) #84
+│   │   ├── 15_cloudfront.sh      # (sprint 2) #84: cria a proto2-cdn a partir de infra/cloudfront/
 │   │   ├── 16_asg_app.sh         # (sprint 2) #85
 │   │   ├── 17_asg_worker.sh      # (sprint 2) #86
 │   │   ├── 18_deploy.sh          # (sprint 2) #87: grava IMAGE_TAG e dispara o instance refresh
@@ -534,6 +534,8 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   ├── cloudwatch-agent.json # (sprint 2) métrica mem_used_percent por ASG
 │   │   ├── load-env.sh           # lê o Parameter Store → gera .env; PARAM_PATH configurável (sprint 2, #81)
 │   │   └── deploy.sh             # deploy da proto1-app (sprint 1; removido depois do cutover)
+│   ├── cloudfront/
+│   │   └── proto2-cdn.json       # (sprint 2) #84: configuração da distribuição, com marcadores preenchidos pelo script
 │   ├── dev/
 │   │   └── elasticmq.conf        # (sprint 2) filas locais compatíveis com SQS
 │   └── policies/
@@ -1596,25 +1598,27 @@ O ALB só aceita a CloudFront por duas barreiras: o SG (prefix list) e o header 
 
 Atrás do ALB, o Nginx das instâncias roda no modo HTTP (sem certificado): no modo com certificado, `/api/health/live` receberia 301 e a instância nunca ficaria saudável.
 
-### 8.16 CloudFront (planejado, #84)
+### 8.16 CloudFront (#84)
 
 [Report 15](aws/report_15_cloudfront.md), script `infra/scripts/15_cloudfront.sh`, responsável Gabriel Lopes. Feito em duas etapas:
 
 1. **PoC na frente da `proto1-app`:** origem `52-15-241-143.sslip.io` (HTTPS, certificado Let's Encrypt), `https://<dist>.cloudfront.net` acrescentada a `/proto1/prod/CSRF_TRUSTED_ORIGINS` e deploy da `proto1-app`. Valida cadastro, login, CSRF e cookie `__Host-` pelo domínio da CloudFront antes de existir ALB.
-2. **Versão final na frente do ALB** (depois da #83).
+2. **Versão final na frente do ALB** (depois da #83), criada pelo script a partir de `infra/cloudfront/proto2-cdn.json`.
 
 **PoC concluída em 2026-12-08** (Gabriel Lopes, pelo console; [report 15](aws/report_15_cloudfront.md), seções 4.1 e 7.1): distribuição `proto2-cdn-poc` (`EKBEILLIVPB4U`, `https://dtc04jzwbvzxu.cloudfront.net`), com `Project=proto2`, origem `52-15-241-143.sslip.io` (HTTPS only, TLSv1.2), os comportamentos da tabela abaixo e sem header secreto nem response headers policy (o HSTS ainda vem do Nginx da proto1). O endereço entrou em `/proto1/prod/CSRF_TRUSTED_ORIGINS` (retag `Project=proto2`, `PreviousProject=proto1`) e os containers da `proto1-app` foram recriados sem rebuild (seção 9.2). Cadastro, login, escrita com CSRF e logout funcionaram pelo domínio da CloudFront. A PoC sai do ar com a `proto1-app` no cutover (#87) e é apagada no teardown (#26).
 
+**Versão final criada em 2026-12-08** (Gabriel Lopes, pelo `15_cloudfront.sh` no CloudShell; [report 15](aws/report_15_cloudfront.md), seções 4.2 e 7.2): distribuição `proto2-cdn` (`E1E4PFN2G17WF5`), endereço público **`https://d650hdzjflpz8.cloudfront.net`**, com a configuração da tabela abaixo e tags `Name=proto2-cdn`, `Project=proto2`, `Owner=Gabriel`. O endereço está em `/proto2/prod/CSRF_TRUSTED_ORIGINS` (seção 8.14) e no CORS do `proto2-media-<sufixo>` (seção 8.11). Verificado até o ALB: `/api/health/live` responde 503 do próprio ALB (header aceito, `proto2-tg-app` vazio até a #85) com HSTS de 1 ano; o ALB direto não responde fora da CloudFront. O login pelo navegador é verificado no deploy (#87).
+
 | Item | Valor |
 |---|---|
-| Comentário / tags | `proto2-cdn`, `Project=proto2` |
-| Domínio | `<dist>.cloudfront.net` com o certificado padrão da CloudFront (ADR-020) |
+| Comentário / tags | `proto2-cdn`; `Name=proto2-cdn`, `Project=proto2`, `Owner=Gabriel` |
+| Domínio | `d650hdzjflpz8.cloudfront.net` com o certificado padrão da CloudFront (ADR-020) |
 | Origem | DNS do `proto2-alb`, **HTTP only**, porta 80, header customizado `X-Origin-Verify: <segredo>` |
 | Behavior `/api/*` | todos os métodos (GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE); cache policy `CachingDisabled`; origin request policy **`AllViewerExceptHostHeader`** (encaminha cookies, query strings e cabeçalhos como `Origin` e `X-CSRF-Token`, mas não o `Host`) |
 | Behavior `/assets/*` | `CachingOptimized` (arquivos do build do Vite têm hash no nome) |
 | Behavior padrão (`index.html` e rotas da SPA) | `CachingDisabled` + `AllViewerExceptHostHeader` |
 | Viewer protocol | redirect HTTP → HTTPS |
-| Response headers policy | `SecurityHeadersPolicy` gerenciada (HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`); o HSTS sai do Nginx |
+| Response headers policy | `SecurityHeadersPolicy` gerenciada nos três behaviors (HSTS `max-age=31536000`, `X-Content-Type-Options`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`); o HSTS sai do Nginx |
 | Price class | `PriceClass_100` (América do Norte e Europa; mais barata) |
 | Origin response timeout | 30 s (padrão; o upload não passa pela CloudFront) |
 
