@@ -4,10 +4,10 @@
 |---|---|
 | Responsável | José Victor |
 | Issue | #86 |
-| Data | <!-- PREENCHER: AAAA-MM-DD da execução --> |
+| Data | 2026-12-07 |
 | Projeto (AWS Settings) | `proto-tes` |
 | Região | `us-east-2` (Ohio) |
-| Como foi criado | Script `infra/scripts/17_asg_worker.sh` no CloudShell (seção 4) |
+| Como foi criado | Script `infra/scripts/17_asg_worker.sh`, pelo AWS CLI autenticado com o próprio login (seção 4) |
 | Script relacionado | `infra/scripts/17_asg_worker.sh` (usa `00_env.sh` e `lib.sh`, com `PROJECT=proto2`); `infra/ec2/user-data-worker.sh` e `docker-compose.worker.yml` |
 
 ## 1. Objetivo
@@ -130,7 +130,50 @@ Recursos novos com prefixo `proto2-` e tags `Project=proto2` e `Owner` (ADR-019)
 
 ## 4. Passo a passo
 
-<!-- PREENCHER depois da execução: data, saídas e prints. Sugestão de prints:
+Antes do script, as imagens da branch foram publicadas e o `IMAGE_TAG` foi criado com o último commit dela (seção 2), em 2026-12-07:
+
+```text
+gh workflow run images.yml --ref infra/86-asg-worker
+  → run 47946317347: smoke test das 3 imagens e publicação no GHCR com sucesso (c66d64e6bdfd549f2af57fdade7763749bc62dd0)
+aws ssm put-parameter --name /proto2/prod/IMAGE_TAG --type SecureString   --value c66d64e6bdfd549f2af57fdade7763749bc62dd0 --tags Key=Project,Value=proto2 Key=Owner,Value=Victor
+  → Version 1
+```
+
+O script rodou pelo AWS CLI da máquina do responsável, autenticado com o próprio login do projeto (`aws login`, role temporária, sem access key), no Git Bash do Windows. O Git Bash converte argumentos que começam com `/` em caminhos do Windows (`/proto2/prod/IMAGE_TAG` virava `C:/Program Files/Git/proto2/...`), por isso as variáveis abaixo (seção 10). No CloudShell elas não são necessárias.
+
+```bash
+git switch infra/86-asg-worker
+export OWNER=Victor AWS_PAGER="" MSYS_NO_PATHCONV=1 TMPDIR="C:/Users/<usuario>/AppData/Local/Temp"
+bash infra/scripts/17_asg_worker.sh
+```
+
+```text
+==> 0/7 Localizando rede, SG, role, fila e IMAGE_TAG
+    VPC_ID=vpc-0e3944afb658f063f
+    SUBNET_PUBLIC_A_ID=subnet-020460f423e4aa900
+    SUBNET_PUBLIC_B_ID=subnet-030019050f42c15e0
+    SG_WORKER_ID=sg-0cf3cbd4c92f10d5c
+Região: us-east-2 · Fila: proto2-media-jobs · IMAGE_TAG: c66d64e6bdfd549f2af57fdade7763749bc62dd0 · Owner: Victor
+
+==> 1/7 Log group /proto2/worker (retenção de 7 dias)
+
+==> 2/7 Launch template proto2-lt-worker (c7i-flex.large)
+    LT_WORKER_ID=lt-0855f22bc0248e9c1
+
+==> 3/7 Auto Scaling group proto2-asg-worker (mínimo 0, máximo 3)
+
+==> 4/7 Políticas proto2-worker-scale-out e proto2-worker-scale-in
+
+==> 5/7 Alarmes proto2-worker-backlog-high e proto2-worker-backlog-empty
+
+==> 6/7 Ações agendadas (mínimo 1)
+    apresentacao: mínimo 1 de 2026-12-09T11:00:00Z a 2026-12-10T01:00:00Z (UTC)
+    teste de carga: LOAD_TEST_DAY sem valor (comando na seção 8 do report 17)
+```
+
+O bloco 7/7 (verificação) está na seção 7.
+
+<!-- PRINTS a tirar no console:
   report_17_asg_worker_01_launch_template.png  (EC2 → Launch templates → proto2-lt-worker → detalhes da versão 1)
   report_17_asg_worker_02_asg.png              (EC2 → Auto Scaling groups → proto2-asg-worker → Details: 0/0/3, subnets, health check)
   report_17_asg_worker_03_politicas.png        (aba Automatic scaling: as duas políticas e as ações agendadas)
@@ -140,24 +183,6 @@ Recursos novos com prefixo `proto2-` e tags `Project=proto2` e `Owner` (ADR-019)
   report_17_asg_worker_07_logs.png             (CloudWatch Logs → /proto2/worker → stream i-...)
   report_17_asg_worker_08_video_ready.png      (verificação ponta a ponta, quando o app estiver no ar)
 -->
-
-Preparação no CloudShell: o repositório na branch da issue (antes do merge) e o responsável.
-
-```bash
-cd ~/aws-prototype && git fetch origin && git switch infra/86-asg-worker && git pull --ff-only
-export OWNER=JoseVictor AWS_PAGER=""
-aws ssm get-parameter --name /proto2/prod/IMAGE_TAG --with-decryption --query Parameter.Value --output text
-```
-
-Execução (com `bash`, num processo separado: o `fail()` do `lib.sh` não encerra a sessão do CloudShell):
-
-```bash
-bash infra/scripts/17_asg_worker.sh
-```
-
-```text
-<!-- PREENCHER: saída dos blocos 0/7 a 6/7 -->
-```
 
 ## 5. Equivalente via AWS CLI
 
@@ -183,17 +208,15 @@ O ID do launch template vai para `infra/.state/outputs.env` (`LT_WORKER_ID`), ju
 
 ## 6. Recursos criados
 
-<!-- PREENCHER: IDs reais -->
-
 | Recurso | Nome | ID / ARN | Tags |
 |---|---|---|---|
-| Launch template | `proto2-lt-worker` | `lt-...` | `Project=proto2`, `Owner=JoseVictor` |
-| Auto Scaling group | `proto2-asg-worker` | — | `Project=proto2`, `Owner=JoseVictor` |
-| Política de escala | `proto2-worker-scale-out` | ARN no `describe-policies` | — |
-| Política de escala | `proto2-worker-scale-in` | ARN no `describe-policies` | — |
-| Alarme | `proto2-worker-backlog-high` | — | `Project=proto2`, `Owner=JoseVictor` |
-| Alarme | `proto2-worker-backlog-empty` | — | `Project=proto2`, `Owner=JoseVictor` |
-| Log group | `/proto2/worker` (7 dias) | — | `Project=proto2`, `Owner=JoseVictor` |
+| Launch template | `proto2-lt-worker` | `lt-0855f22bc0248e9c1` (versão 1) | `Project=proto2`, `Owner=Victor` |
+| Auto Scaling group | `proto2-asg-worker` | — | `Project=proto2`, `Owner=Victor` |
+| Política de escala | `proto2-worker-scale-out` | `scalingPolicy:ae67233b-c23c-4f1f-9578-4548c0a1b8a2` | — |
+| Política de escala | `proto2-worker-scale-in` | `scalingPolicy:46472e4c-b19b-4397-833b-7406df3a5b75` | — |
+| Alarme | `proto2-worker-backlog-high` | — | `Project=proto2`, `Owner=Victor` |
+| Alarme | `proto2-worker-backlog-empty` | — | `Project=proto2`, `Owner=Victor` |
+| Log group | `/proto2/worker` (7 dias) | — | `Project=proto2`, `Owner=Victor` |
 | Ações agendadas | `proto2-worker-apresentacao-inicio` e `-fim` | — | — |
 
 Nenhum recurso existente foi modificado. As instâncias (`proto2-worker`) e os volumes (`proto2-worker-root`) são criados e apagados pelo ASG.
@@ -203,10 +226,30 @@ Nenhum recurso existente foi modificado. As instâncias (`proto2-worker`) e os v
 **Configuração** (bloco 7/7 do script):
 
 ```text
-<!-- PREENCHER: tabelas do bloco 7/7 -->
+DescribeAutoScalingGroups
+  Nome            proto2-asg-worker
+  LaunchTemplate  proto2-lt-worker
+  Min / Max       0 / 3
+  Desejada        0
+  HealthCheck     EC2
+  Subnets         subnet-020460f423e4aa900,subnet-030019050f42c15e0
+
+DescribePolicies
+  proto2-worker-scale-in    StepScaling  ExactCapacity  alarme proto2-worker-backlog-empty
+  proto2-worker-scale-out   StepScaling  ExactCapacity  alarme proto2-worker-backlog-high
+
+DescribeAlarms (logo após a criação)
+  proto2-worker-backlog-empty  INSUFFICIENT_DATA  → ...:policyName/proto2-worker-scale-in
+  proto2-worker-backlog-high   INSUFFICIENT_DATA  → ...:policyName/proto2-worker-scale-out
+
+DescribeScheduledActions
+  proto2-worker-apresentacao-inicio  2026-12-09T11:00:00+00:00  Min 1
+  proto2-worker-apresentacao-fim     2026-12-10T01:00:00+00:00  Min 0
 ```
 
-**Teste de escala com o ASG em 0** (sem depender do app): uma mensagem com um `file_id` que não existe no banco. O worker a recebe, o service responde `skipped` (nada a processar) e a mensagem é apagada; o que se mede é o caminho completo da escala.
+Os alarmes começam em `INSUFFICIENT_DATA` e passam a ter estado no primeiro minuto com métrica; o `empty` já estava em ALARM minutos depois (fila vazia, grupo já em 0).
+
+**Teste de escala com o ASG em 0** (sem depender do app): uma mensagem com um `file_id` que não existe no banco. Com as tabelas da sprint 2 no RDS, o worker a recebe, o service responde `skipped` (nada a processar) e a mensagem é apagada; o que se mede é o caminho completo da escala. Na execução de 2026-12-07 as tabelas ainda não existiam, e o teste acabou cobrindo também a DLQ (abaixo).
 
 ```bash
 SQS_QUEUE_URL=$(aws sqs get-queue-url --queue-name proto2-media-jobs --query QueueUrl --output text)
@@ -223,9 +266,21 @@ aws autoscaling describe-scaling-activities --auto-scaling-group-name proto2-asg
 
 Esperado: `high` em ALARM → atividade *Launching a new EC2 instance* → instância InService → mensagem consumida (visíveis e em processamento = 0) → 10 min depois `empty` em ALARM → *Terminating EC2 instance* → grupo em 0.
 
-```text
-<!-- PREENCHER: horários de envio, ALARM do high, InService, consumo, ALARM do empty e encerramento -->
-```
+Resultado (2026-12-07, UTC; horários do histórico do alarme, das atividades do ASG e do CloudWatch Logs):
+
+| Horário | Evento | Desde o envio |
+|---|---|---|
+| 23:55:47 | `send-message` com `file_id` `a7f62961-f119-4619-8291-3951d488fd7d` | — |
+| 23:56:08 | `proto2-worker-backlog-high`: INSUFFICIENT_DATA → OK (o ponto com a mensagem ainda não tinha chegado) | 0:21 |
+| 23:58:08 | `high`: OK → **ALARM**; política `proto2-worker-scale-out` executada, desejada 0 → 1 | 2:21 |
+| 23:58:16 | ASG lança `i-0c0277b4d6d93fd71` (*Launching a new EC2 instance*) | 2:29 |
+| 23:59:32 | `Worker pronto (fila: SqsQueueService)` no log `/proto2/worker`, credenciais da `proto2-worker-role`; mensagem recebida (recebimento 1 de 3) | **3:45** |
+
+Do envio ao worker com a mensagem: **3 min 45 s**, dentro do RNF-06 (< 5 min). A maior parte é o atraso da métrica do SQS até o alarme (2 min 21 s); o user data inteiro (Docker, Compose, clone, `.env`, pull da imagem) levou 1 min 16 s.
+
+**Falha → DLQ.** O job falhou com `relation "media_objects" does not exist`: o RDS ainda não tem as tabelas da sprint 2, porque as migrações só rodam quando a API sobe (#85, #87), e não podem ser aplicadas antes de parar a `proto1-app` (ARQ §9.5). Para o worker é um erro transitório: a mensagem não é apagada e volta à fila depois do visibility timeout (30 min), a cada recebimento. Enquanto isso, o alarme `empty` fica em OK (a mensagem conta como em processamento) e o grupo continua com 1 instância.
+
+<!-- PREENCHER: recebimentos 2 e 3, chegada na DLQ, ALARM do empty e encerramento da instância (scale-in) -->
 
 Na instância, enquanto ela existe (Session Manager, sem porta 22):
 
@@ -234,7 +289,7 @@ sudo tail -n 30 /var/log/proto2-user-data.log
 sudo docker compose -f /opt/proto2/docker-compose.worker.yml ps
 ```
 
-E no CloudWatch Logs, `/proto2/worker`, stream com o ID da instância: `Worker pronto` e `Job ignorado: arquivo ... não está aguardando processamento`.
+E no CloudWatch Logs, `/proto2/worker`, stream com o ID da instância: `Worker pronto` e, com as tabelas no banco, `Job ignorado: arquivo ... não está aguardando processamento`.
 
 **Ponta a ponta com vídeo** (depende do app no ar: #83, #84 e #85). Com o ASG em 0, enviar um vídeo curto pela interface: a instância sobe, o vídeo passa de `queued` a `processing` e `ready` com as versões, e o grupo volta a 0 depois de 10 min. Registrar o tempo do upload até `ready` (RNF-04 e RNF-06) e os prints do CloudWatch e das atividades do ASG.
 
@@ -286,11 +341,11 @@ Com o mínimo 0, o grupo não custa nada parado. O total cabe na estimativa da A
 
 ## 10. Problemas encontrados e soluções
 
-<!-- PREENCHER -->
-
 | Problema | Solução |
 |---|---|
-| | |
+| Rodando pelo Git Bash do Windows, `aws ssm get-parameter --name /aws/service/...` respondeu `ParameterNotFound` | O Git Bash (MSYS) converte argumentos que começam com `/` em caminhos do Windows. `MSYS_NO_PATHCONV=1` desliga a conversão; no CloudShell não acontece |
+| `mktemp -d` do Git Bash devolve `/tmp/...`, que o `aws.exe` não encontra em `file://` | `TMPDIR` apontando para uma pasta do Windows (`C:/Users/<usuario>/AppData/Local/Temp`), assim o caminho vale para os dois lados |
+| Nenhum commit da `dev` tinha o `docker-compose.worker.yml`, e o user data faz checkout do SHA de `IMAGE_TAG` | Imagens da branch publicadas por `workflow_dispatch` e `IMAGE_TAG` criado com o SHA dela (seção 2); depois do merge, o deploy (#87) troca pelo SHA da `dev`/`main` |
 
 ## 11. Como desfazer
 
