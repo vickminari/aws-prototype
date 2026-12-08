@@ -173,15 +173,24 @@ Região: us-east-2 · Fila: proto2-media-jobs · IMAGE_TAG: c66d64e6bdfd549f2af5
 
 O bloco 7/7 (verificação) está na seção 7.
 
-<!-- PRINTS a tirar no console:
-  report_17_asg_worker_01_launch_template.png  (EC2 → Launch templates → proto2-lt-worker → detalhes da versão 1)
-  report_17_asg_worker_02_asg.png              (EC2 → Auto Scaling groups → proto2-asg-worker → Details: 0/0/3, subnets, health check)
-  report_17_asg_worker_03_politicas.png        (aba Automatic scaling: as duas políticas e as ações agendadas)
-  report_17_asg_worker_04_alarmes.png          (CloudWatch → Alarms: high e empty, com a ação no ASG)
-  report_17_asg_worker_05_atividades.png       (aba Activity: launch e terminate do teste)
-  report_17_asg_worker_06_grafico.png          (CloudWatch: visíveis, em processamento e GroupDesiredCapacity no teste)
-  report_17_asg_worker_07_logs.png             (CloudWatch Logs → /proto2/worker → stream i-...)
-  report_17_asg_worker_08_video_ready.png      (verificação ponta a ponta, quando o app estiver no ar)
+No console, o resultado (2026-12-07):
+
+![proto2-lt-worker, versão 1: AMI por resolve:ssm do Amazon Linux 2023, c7i-flex.large, proto2-sg-worker e nenhum key pair](img/report_17_asg_worker_01_launch_template.png)
+
+![proto2-asg-worker, Details: limites 0 a 3 e o launch template proto2-lt-worker (Latest); desejada 1 porque o print foi tirado durante o teste da seção 7](img/report_17_asg_worker_02_asg_01.png)
+
+![proto2-asg-worker, Details: subnets public-a e public-b (us-east-2a e 2b) e health check EC2 com grace de 300 s](img/report_17_asg_worker_02_asg_02.png)
+
+![Automatic scaling: proto2-worker-scale-in (capacidade 0 pelo alarme empty) e proto2-worker-scale-out (1, 2 ou 3 instâncias pelo alarme high), warm-up de 300 s](img/report_17_asg_worker_03_politicas_01.png)
+
+![Ações agendadas da apresentação: mínimo 1 no início e 0 no fim do dia 09/12](img/report_17_asg_worker_03_politicas_02.png)
+
+![CloudWatch Alarms: proto2-worker-backlog-high e proto2-worker-backlog-empty com as ações habilitadas](img/report_17_asg_worker_04_alarmes_01.png)
+
+<!-- PRINTS que faltam:
+  report_17_asg_worker_05_atividades.png  (EC2 → Auto Scaling groups → proto2-asg-worker → aba Activity, depois do scale-in: launch e terminate)
+  report_17_asg_worker_06_grafico.png     (CloudWatch → Metrics, gráfico do teste: visíveis, em processamento, DLQ e GroupDesiredCapacity)
+  report_17_asg_worker_08_video_ready.png (verificação ponta a ponta, quando o app estiver no ar)
 -->
 
 ## 5. Equivalente via AWS CLI
@@ -278,6 +287,10 @@ Resultado (2026-12-07, UTC; horários do histórico do alarme, das atividades do
 
 Do envio ao worker com a mensagem: **3 min 45 s**, dentro do RNF-06 (< 5 min). A maior parte é o atraso da métrica do SQS até o alarme (2 min 21 s); o user data inteiro (Docker, Compose, clone, `.env`, pull da imagem) levou 1 min 16 s.
 
+![Histórico do proto2-worker-backlog-high: criado às 23:55:06, OK às 23:56:08, ALARM às 23:58:08 com a política proto2-worker-scale-out executada, e OK às 00:02:08, quando o worker já tinha recebido a mensagem](img/report_17_asg_worker_04_alarmes_02.png)
+
+![Gráfico do proto2-worker-backlog-high: ApproximateNumberOfMessagesVisible em 1 de ~23:56 a ~23:59 e o alarme em ALARM (vermelho) nesse trecho](img/report_17_asg_worker_04_alarmes_03.png)
+
 **Falha → DLQ.** O job falhou com `relation "media_objects" does not exist`: o RDS ainda não tem as tabelas da sprint 2, porque as migrações só rodam quando a API sobe (#85, #87), e não podem ser aplicadas antes de parar a `proto1-app` (ARQ §9.5). Para o worker é um erro transitório: a mensagem não é apagada e volta à fila depois do visibility timeout (30 min), a cada recebimento. Enquanto isso, o alarme `empty` fica em OK (a mensagem conta como em processamento) e o grupo continua com 1 instância.
 
 <!-- PREENCHER: recebimentos 2 e 3, chegada na DLQ, ALARM do empty e encerramento da instância (scale-in) -->
@@ -289,7 +302,9 @@ sudo tail -n 30 /var/log/proto2-user-data.log
 sudo docker compose -f /opt/proto2/docker-compose.worker.yml ps
 ```
 
-E no CloudWatch Logs, `/proto2/worker`, stream com o ID da instância: `Worker pronto` e, com as tabelas no banco, `Job ignorado: arquivo ... não está aguardando processamento`.
+E no CloudWatch Logs, `/proto2/worker`, stream com o ID da instância: `Worker pronto` e, com as tabelas no banco, `Job ignorado: arquivo ... não está aguardando processamento`. No teste, o stream `i-0c0277b4d6d93fd71` mostra o erro transitório do banco sem as tabelas:
+
+![CloudWatch Logs, /proto2/worker, stream i-0c0277b4d6d93fd71: às 23:59:32 o job falha com relation "media_objects" does not exist](img/report_17_asg_worker_07_logs.png)
 
 **Ponta a ponta com vídeo** (depende do app no ar: #83, #84 e #85). Com o ASG em 0, enviar um vídeo curto pela interface: a instância sobe, o vídeo passa de `queued` a `processing` e `ready` com as versões, e o grupo volta a 0 depois de 10 min. Registrar o tempo do upload até `ready` (RNF-04 e RNF-06) e os prints do CloudWatch e das atividades do ASG.
 
