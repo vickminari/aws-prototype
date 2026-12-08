@@ -49,7 +49,7 @@ Ligar os workers de processamento de mídia só quando há trabalho. Vídeos e �
    aws ssm put-parameter --name /proto2/prod/IMAGE_TAG --value <sha-completo> --overwrite
    ```
 
-Depois do merge, o deploy (#87) troca o `IMAGE_TAG` por um SHA da `dev`/`main`, que já contém o compose.
+Depois do merge, o `IMAGE_TAG` passa a ser um SHA da `dev` com os dois arquivos compose, o do worker e o do app (#85): quem roda o `16_asg_app.sh` faz essa troca primeiro (report 16, seção 2), e daí em diante o deploy (#87) a repete a cada versão.
 
 ## 3. Decisões e configurações
 
