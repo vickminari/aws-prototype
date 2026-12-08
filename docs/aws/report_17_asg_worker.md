@@ -187,9 +187,7 @@ No console, o resultado (2026-12-07):
 
 ![CloudWatch Alarms: proto2-worker-backlog-high e proto2-worker-backlog-empty com as ações habilitadas](img/report_17_asg_worker_04_alarmes_01.png)
 
-<!-- PRINTS que faltam:
-  report_17_asg_worker_05_atividades.png  (EC2 → Auto Scaling groups → proto2-asg-worker → aba Activity, depois do scale-in: launch e terminate)
-  report_17_asg_worker_06_grafico.png     (CloudWatch → Metrics, gráfico do teste: visíveis, em processamento, DLQ e GroupDesiredCapacity)
+<!-- PRINT que falta:
   report_17_asg_worker_08_video_ready.png (verificação ponta a ponta, quando o app estiver no ar)
 -->
 
@@ -308,7 +306,11 @@ Continuação (2026-12-08, UTC):
 
 Resultado: os três recebimentos acontecem a cada 30 min (visibility timeout), a mensagem vai para a DLQ depois do 3º, como configurado no report 11 (`maxReceiveCount` 3), e o scale-in acontece ~12 min depois de a fila esvaziar (10 períodos de 1 min mais o atraso da métrica). O encerramento é limpo: o worker recebe o SIGTERM do Docker e sai sem job em andamento. A instância ficou ligada 1 h 44 min (23:58:16 a 01:42:16), quase toda esperando os recebimentos da mensagem com falha; com o banco pronto, o job teria terminado no 1º recebimento e o grupo voltaria a 0 cerca de 12 min depois.
 
-Observação: ao ser criado (23:55:26), o `empty` foi direto para ALARM (sem dados = violando) e executou a política com o grupo já em 0, o que não muda nada; às 23:58:26 voltou a OK, quando a mensagem passou a contar.
+![Activity history do proto2-asg-worker: Launching i-0c0277b4d6d93fd71 às 23:58:18 UTC pelo alarme high (desejada 0 → 1) e Terminating às 01:41:34 UTC pelo alarme empty (desejada 1 → 0), as duas com status Successful](img/report_17_asg_worker_05_atividades.png)
+
+![Gráfico do proto2-worker-backlog-empty em UTC: visíveis + em processamento em 1 de ~23:56 a ~01:29 (a mensagem entre os recebimentos) e em 0 depois que ela vai para a DLQ; na faixa de estado, OK durante o teste e ALARM a partir de 01:41](img/report_17_asg_worker_06_grafico.png)
+
+Observação: ao ser criado (23:55:26), o `empty` foi direto para ALARM (sem dados = violando; o trecho vermelho curto no início da faixa de estado) e executou a política com o grupo já em 0, o que não muda nada; às 23:58:26 voltou a OK, quando a mensagem passou a contar.
 
 Conferência final por CLI: `proto2-media-jobs-dlq` com `ApproximateNumberOfMessages` = 1, `proto2-asg-worker` com 0/0, `empty` em ALARM e `high` em OK. A mensagem de teste fica na DLQ até o purge do teardown (report 08), ou pode ser apagada com `aws sqs purge-queue` na DLQ.
 
