@@ -10,8 +10,9 @@ isolados podem substituí-lo com
 uma sessão SQLite em memória.
 """
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator
 
+import anyio.to_thread
 from fastapi import Depends, Request, Security
 from fastapi.security import APIKeyCookie
 from sqlalchemy.orm import Session
@@ -19,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.controllers.auth_cookies import read_session_claims
 from app.controllers.csrf_http import validate_csrf_request
 from app.core.config import Settings, get_settings
-from app.core.database import SessionLocal
+from app.core.database import SessionLocal, session_limiter
 from app.core.exceptions import InvalidTokenError
 from app.models import User
 from app.services import auth_service
@@ -47,13 +48,24 @@ def require_csrf(request: Request, settings: Settings = Depends(get_settings)) -
         validate_csrf_request(request, settings)
 
 
-def get_db() -> Iterator[Session]:
-    """Abre uma sessão do banco por requisição e a fecha ao final, mesmo em caso de erro."""
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+async def get_db() -> AsyncIterator[Session]:
+    """Abre uma sessão do banco por requisição e a fecha ao final, mesmo em caso de erro.
+
+    Assíncrono de propósito (ADR-038): a vaga do `session_limiter` é esperada no event
+    loop, sem ocupar thread do threadpool, e só então a sessão é aberta. As rotas
+    continuam síncronas e usam a sessão no threadpool, como antes.
+
+    Raises:
+        DatabaseUnavailableError: se não abrir vaga em `DB_POOL_TIMEOUT` segundos (503).
+    """
+    async with session_limiter.slot():
+        db = SessionLocal()
+        try:
+            yield db
+        finally:
+            # close() faz rollback na conexão (I/O), então roda fora do event loop. Aqui
+            # não há deadlock: com a vaga, nenhuma thread fica presa esperando conexão.
+            await anyio.to_thread.run_sync(db.close)
 
 
 def get_current_user(

@@ -1,3 +1,4 @@
+import anyio
 from fastapi import Depends
 from fastapi.testclient import TestClient
 
@@ -53,14 +54,18 @@ def test_get_db_yields_session_and_closes_it_at_the_end(monkeypatch):
             closed.append(True)
 
     monkeypatch.setattr("app.dependencies.SessionLocal", FakeSession)
-    dependency = get_db()
 
-    session = next(dependency)
-    assert isinstance(session, FakeSession)
-    assert closed == []
+    # get_db é assíncrono desde a #129 (vaga do SessionLimiter esperada no event loop)
+    async def scenario():
+        dependency = get_db()
+        session = await dependency.__anext__()
+        assert isinstance(session, FakeSession)
+        assert closed == []
 
-    dependency.close()
-    assert closed == [True]
+        await dependency.aclose()
+        assert closed == [True]
+
+    anyio.run(scenario)
 
 
 def test_auth_user_fixture_is_returned_by_get_current_user(app, client, auth_user):

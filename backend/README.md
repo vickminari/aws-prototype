@@ -581,4 +581,5 @@ Ver [`.env.example`](.env.example) e ARQ §5.8. Em `ENVIRONMENT=prod` a API não
 | `SQS_QUEUE_URL` / `AWS_ENDPOINT_URL` | vazias | Fila de processamento; endpoint só para o ElasticMQ do dev (#71), vale para todo cliente boto3 |
 | `RUN_MIGRATIONS` | `1` | `0` no worker: o `entrypoint.sh` pula o `alembic upgrade head` |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `3` / `2` | Pool por processo no PostgreSQL; com várias instâncias a soma precisa caber no RDS |
+| `DB_POOL_TIMEOUT` | `10` | Segundos de espera por conexão (e por vaga no `SessionLimiter`) antes do 503 `DATABASE_UNAVAILABLE` (ADR-038) |
 | `VIDEO_MAX_DURATION_SECONDS` | `600` | Vídeo mais longo falha com `VIDEO_TOO_LONG` (#73) |
