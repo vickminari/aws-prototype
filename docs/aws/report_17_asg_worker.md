@@ -352,7 +352,8 @@ Este vídeo é de 19 s em 720p (versões 720p, o original, e 480p) e não serve 
 | 22:23:16 | `720p.mp4` e `thumb.jpg` no S3; `Job ... concluído: ready` |
 | 22:23:17 | `480p.mp4` no S3 |
 | ~22:23:30 | Página do arquivo com o status Pronto (a página consulta a cada 5 s) |
-| 22:25:14 | Mínimo de volta a 0; o alarme `empty` desliga a instância quando a fila fica vazia |
+| 22:25:14 | Mínimo de volta a 0 |
+| 22:25:31 | O alarme `empty`, já em ALARM, leva a desejada a 0; o ASG encerra `i-083758536001ef531` |
 
 Resultado: do fim do upload ao `ready`, **1 min 3 s**; do clique em enviar, ~**2 min** (o resto é o próprio upload de 99,4 MB do navegador direto ao S3). Dentro do **RNF-04** (< 3 min), com as três versões (1080p, que é o original, 720p e 480p) reproduzíveis no player, como pede o RF-2.10. A transcodificação das duas versões levou 63 s na `c7i-flex.large`.
 
