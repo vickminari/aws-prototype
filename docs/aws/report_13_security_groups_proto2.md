@@ -56,7 +56,7 @@ Nenhum recurso da sprint 2 é pré-requisito: os SGs vêm antes do ALB (#83) e d
 
 | Direção | Protocolo/porta | Origem | Por quê |
 |---|---|---|---|
-| Entrada | TCP 5432 | `proto1-sg-web` | Sprint 1 (report 02). **Continua até o cutover (#87)**, que para a `proto1-app` e remove esta regra |
+| Entrada | TCP 5432 | `proto1-sg-web` | Sprint 1 (report 02). **Removida no cutover em 2026-12-08** (#87, report 18, seção 7.4) |
 | Entrada | TCP 5432 | **`proto2-sg-app`** | **Nova.** A API grava usuários, arquivos e metadados |
 | Entrada | TCP 5432 | **`proto2-sg-worker`** | **Nova.** O worker grava o status, os metadados e as versões dos vídeos |
 | Saída | Todos | regra padrão | O banco só responde a conexões (SG *stateful*) |
