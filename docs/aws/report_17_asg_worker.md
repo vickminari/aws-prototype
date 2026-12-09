@@ -339,7 +339,24 @@ E no CloudWatch Logs, `/proto2/worker`, stream com o ID da instância: `Worker p
 
 Resultado: com o grupo em 0, do envio ao worker com a mensagem: **3 min 27 s**, e o vídeo ficou `ready` com **3 min 34 s**, dentro do RNF-06 (< 5 min). O processamento em si levou 7 s; o resto é o atraso da métrica do SQS até o alarme (2 min) e o boot da instância com o user data (~1 min 24 s). O grupo voltou a 0 cerca de 12 min depois do `ready`: os 10 min do alarme `empty` mais o atraso da métrica.
 
-Este vídeo é de 19 s em 720p (versões 720p, o original, e 480p) e não serve de medição do **RNF-04** (vídeo de 1 min em 1080p com versões em < 3 min com o worker ligado), que fica com o teste de carga e a validação final (#88, #89).
+Este vídeo é de 19 s em 720p (versões 720p, o original, e 480p) e não serve de medição do **RNF-04**, feita a seguir.
+
+**RNF-04: vídeo de 1 min em 1080p com o worker ligado.** Logo depois, o grupo foi posto em mínimo 1 à mão (`update-auto-scaling-group --min-size 1`, como a ação agendada da apresentação faz) para medir sem a partida a frio. Com o `Worker pronto` no log, um vídeo de 99,4 MB, 1:00 em 1920 × 1080 a 60 fps (`ironfist_mvp.mp4`), foi enviado pela interface por um usuário novo (a cota é de 100 MB por usuário). Horários de Brasília; os do navegador são aproximados, os demais vêm do S3 e do CloudWatch Logs:
+
+| Horário | O que aconteceu |
+|---|---|
+| 22:19:07 | Mínimo 1: o ASG lança `i-083758536001ef531` |
+| 22:20:23 | `Worker pronto (fila: SqsQueueService)` |
+| ~22:21:20 | Envio iniciado no navegador |
+| 22:22:13 | Original gravado no S3 (fim do upload) e, no mesmo segundo, `Job do arquivo 08bebe22-4e89-47c4-a0c3-892b2ac802a4 (recebimento 1 de 3)` |
+| 22:23:16 | `720p.mp4` e `thumb.jpg` no S3; `Job ... concluído: ready` |
+| 22:23:17 | `480p.mp4` no S3 |
+| ~22:23:30 | Página do arquivo com o status Pronto (a página consulta a cada 5 s) |
+| 22:25:14 | Mínimo de volta a 0; o alarme `empty` desliga a instância quando a fila fica vazia |
+
+Resultado: do fim do upload ao `ready`, **1 min 3 s**; do clique em enviar, ~**2 min** (o resto é o próprio upload de 99,4 MB do navegador direto ao S3). Dentro do **RNF-04** (< 3 min), com as três versões (1080p, que é o original, 720p e 480p) reproduzíveis no player, como pede o RF-2.10. A transcodificação das duas versões levou 63 s na `c7i-flex.large`.
+
+![Página do arquivo ironfist_mvp.mp4 com o status Pronto, as propriedades (1:00, 1920 × 1080, 60 fps) e o seletor de qualidade com 1080p (original), 720p e 480p](img/report_17_asg_worker_11_rnf04_ready.png)
 
 ![Página do arquivo fechei o g.mp4 com o status Pronto, o player, as propriedades (19 s, 1280 × 720) e as versões 720p e 480p](img/report_17_asg_worker_08_video_ready.png)
 
