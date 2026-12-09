@@ -1,6 +1,9 @@
+import anyio
+import pytest
 from sqlalchemy import create_engine
 
-from app.core.database import MIGRATION_LOCK_KEY, engine_options, migration_lock
+from app.core.database import MIGRATION_LOCK_KEY, SessionLimiter, engine_options, migration_lock
+from app.core.exceptions import DatabaseUnavailableError
 
 
 class FakeConnection:
@@ -21,19 +24,23 @@ class FakeConnection:
 
 def test_engine_options_for_postgresql_set_pool_and_connect_timeout():
     options = engine_options(
-        "postgresql+psycopg://app:app@db:5432/app", pool_size=3, max_overflow=2
+        "postgresql+psycopg://app:app@db:5432/app", pool_size=3, max_overflow=2, pool_timeout=10
     )
 
     assert options["pool_size"] == 3
     assert options["max_overflow"] == 2
+    assert options["pool_timeout"] == 10
     assert options["pool_pre_ping"] is True
     assert options["connect_args"] == {"connect_timeout": 5}
 
 
 def test_engine_options_for_sqlite_skip_pool_settings():
-    options = engine_options("sqlite+pysqlite:///:memory:", pool_size=3, max_overflow=2)
+    options = engine_options(
+        "sqlite+pysqlite:///:memory:", pool_size=3, max_overflow=2, pool_timeout=10
+    )
 
     assert "pool_size" not in options
+    assert "pool_timeout" not in options
     assert options["connect_args"] == {}
 
 
@@ -67,3 +74,55 @@ def test_migration_lock_on_sqlite_does_nothing():
     with engine.connect() as connection, migration_lock(connection):
         assert not connection.in_transaction()
     engine.dispose()
+
+
+# SessionLimiter (issue #129): no máximo `limit` sessões abertas ao mesmo tempo, com a
+# espera no event loop, para nenhuma thread do threadpool ficar presa esperando conexão.
+
+
+def test_session_limiter_never_exceeds_the_limit():
+    limiter = SessionLimiter(limit=2, timeout=5)
+    inside = 0
+    peak = 0
+
+    async def use_session():
+        nonlocal inside, peak
+        async with limiter.slot():
+            inside += 1
+            peak = max(peak, inside)
+            await anyio.sleep(0.01)
+            inside -= 1
+
+    async def scenario():
+        async with anyio.create_task_group() as tg:
+            for _ in range(10):
+                tg.start_soon(use_session)
+
+    anyio.run(scenario)
+
+    assert peak == 2
+
+
+def test_session_limiter_raises_database_unavailable_after_timeout():
+    limiter = SessionLimiter(limit=1, timeout=0.05)
+
+    async def scenario():
+        async with limiter.slot():
+            with pytest.raises(DatabaseUnavailableError):
+                async with limiter.slot():
+                    pass
+
+    anyio.run(scenario)
+
+
+def test_session_limiter_frees_the_slot_on_error():
+    limiter = SessionLimiter(limit=1, timeout=0.05)
+
+    async def scenario():
+        with pytest.raises(RuntimeError):
+            async with limiter.slot():
+                raise RuntimeError("falha na rota")
+        async with limiter.slot():
+            pass
+
+    anyio.run(scenario)

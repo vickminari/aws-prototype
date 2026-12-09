@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     run_migrations: bool = True
     db_pool_size: int = Field(default=3, gt=0)
     db_max_overflow: int = Field(default=2, ge=0)
+    # Espera máxima por conexão do pool (e por vaga no SessionLimiter) antes do 503 (#129)
+    db_pool_timeout: float = Field(default=10, gt=0)
     video_max_duration_seconds: int = Field(default=600, gt=0)
 
     @field_validator("cors_origins", "csrf_trusted_origins", mode="before")
