@@ -452,6 +452,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   ├── report_16_asg_app.md                # (sprint 2) #85
 │   │   ├── report_17_asg_worker.md             # (sprint 2) #86
 │   │   ├── report_18_deploy_proto2.md          # (sprint 2) #87
+│   │   ├── report_19_app_resiliencia.md        # (sprint 2) #130
 │   │   └── img/                  # prints (report_XX_descricao.png)
 │   └── apresentacao/             # roteiro.md (sprint 1, #27) e roteiro da sprint 2 (#91)
 ├── backend/
@@ -645,6 +646,8 @@ def change_password(db: Session, user: User, current: str, new: str) -> None:
     user.hashed_password = security.hash_password(new)
     db.commit()
 ```
+
+As rotas que usam o banco continuam síncronas (rodam no threadpool), mas o `get_db` é `async`: espera uma vaga do `SessionLimiter` no event loop antes de abrir a sessão, e o `/api/health/live` é `async def` (ADR-038). Não troque nenhum dos dois por versões síncronas.
 
 No upload (#69), o controller de `POST /api/files/uploads` delega para `upload_service.init_upload(db, storage, current_user, payload, settings)` e devolve `UploadTicket` com 201. O `complete_upload` confere dono, estado, tamanho e assinatura; imagens ficam `ready` na resposta, enquanto áudio e vídeo ficam `queued` e são publicados na fila em memória.
 
@@ -887,6 +890,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 | `AWS_ENDPOINT_URL` | `http://elasticmq:9324` (compose de dev; o boto3 a usa em todos os clientes, por isso o dev usa storage `local`) | não definida |
 | `RUN_MIGRATIONS` | `1` | `1` no app, `0` no worker |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `3` / `2` | `3` / `2` (o `db.t4g.micro` aceita ~80 conexões) |
+| `DB_POOL_TIMEOUT` | `10` | `10` (segundos de espera por conexão antes do 503; ADR-038) |
 | `VIDEO_MAX_DURATION_SECONDS` | `600` | `600` |
 | `IMAGE_TAG` | — | SHA do commit; lido só pelos compose de produção para escolher a imagem do GHCR **(planejado, #87)** |
 
@@ -1589,7 +1593,7 @@ Todos `SecureString` (mesmo motivo do ADR-014). O `infra/ec2/load-env.sh` usa `P
 | Subnets | `proto1-public-a` (`subnet-020460f423e4aa900`) e `proto1-public-b` (`subnet-030019050f42c15e0`); o ALB exige 2 AZs |
 | SG | `proto2-sg-alb` (`sg-06c2cf301fb1fdb9b`) |
 | Listener | HTTP :80. Regra de prioridade 1: header `X-Origin-Verify` igual ao segredo → *forward* para `proto2-tg-app`. Ação padrão: resposta fixa **403** ("acesso direto não permitido") |
-| Target group | `proto2-tg-app` (`targetgroup/proto2-tg-app/4501e6a66fc351c1`): HTTP :80, tipo `instance`, health check `GET /api/health/live` (intervalo 15 s, 2 sucessos, 3 falhas, código 200), deregistration delay 30 s, sem stickiness |
+| Target group | `proto2-tg-app` (`targetgroup/proto2-tg-app/4501e6a66fc351c1`): HTTP :80, tipo `instance`, health check `GET /api/health/live` (intervalo 15 s, timeout 10 s, 2 sucessos, 5 falhas, código 200; eram 5 s e 3 falhas até o report 19, ADR-039), deregistration delay 30 s, sem stickiness |
 | Idle timeout | 60 s (padrão; o upload não passa pelo ALB) |
 
 O ALB só aceita a CloudFront por duas barreiras: o SG (prefix list) e o header secreto. O SG sozinho deixaria qualquer distribuição CloudFront, inclusive de terceiros, chegar ao ALB; o header garante que é a **nossa**. Verificado no report 14: de fora da CloudFront, timeout; passando pelo SG sem o header, 403; com o header, a requisição é encaminhada ao target group.
@@ -1650,11 +1654,12 @@ Atrás do ALB, o Nginx das instâncias roda no modo HTTP (sem certificado): no m
 | Health check | tipo **ELB** (usa o `/api/health/live`), grace period 300 s |
 | Política 1 | `proto2-app-cpu-80`: target tracking em `ASGAverageCPUUtilization` = **80%** |
 | Política 2 | `proto2-app-mem-80`: target tracking em métrica customizada `CWAgent / mem_used_percent` (agregada por `AutoScalingGroupName`, estatística `Average`) = **80%** |
+| Política 3 | `proto2-app-req`: target tracking em `ALBRequestCountPerTarget` = **1.200 requisições/min por instância** (report 19, ADR-039) |
 | Warm-up | 300 s (padrão do grupo) |
 | Ações agendadas (**padrão da sprint**, ADR-032) | `proto2-app-noite`: mínimo e desejada 0 às 02:00 (criada com `STOP_HOUR=2`; o padrão do script é 00:00); `proto2-app-manha`: mínimo e desejada 1 às 07:00 (horário de Brasília, todos os dias). Nos dias sem uso, apaga-se a ação da manhã e o grupo fica em 0 (report 16, seção 8; seção 13) |
 | Métricas do grupo | habilitadas (1 min, gratuitas): capacidade desejada e instâncias InService para as evidências |
 
-O gatilho de RAM exige o CloudWatch Agent: a AWS só mede CPU sem ele. A métrica é publicada com a dimensão `AutoScalingGroupName`, para a política enxergar a média do grupo. Com as duas políticas, o grupo cresce se qualquer uma pedir e só encolhe quando as duas permitem.
+O gatilho de RAM exige o CloudWatch Agent: a AWS só mede CPU sem ele. A métrica é publicada com a dimensão `AutoScalingGroupName`, para a política enxergar a média do grupo. Com as três políticas, o grupo cresce se qualquer uma pedir e só encolhe quando as três permitem. A de requisições (#130) existe porque, na #88, a API travou com a CPU ociosa e nem CPU nem memória dispararam. Cada instância roda 2 processos do Uvicorn (`WEB_CONCURRENCY=2` no `docker-compose.app.yml`).
 
 A primeira instância do grupo aplica as migrações pendentes no RDS; por isso a `proto1-app` é parada antes de o `16_asg_app.sh` rodar (seção 9.5). O script confere, antes de criar qualquer recurso, que o SHA de `IMAGE_TAG` tem as imagens `api` e `web` no GHCR e contém o `docker-compose.app.yml`.
 
@@ -2194,5 +2199,11 @@ Nota (sprint 2): encerrado para o código novo pelo ADR-030.
 
 **ADR-037 — Detalhes do deploy por instance refresh não fixados no ADR-025 (issue #87)** | 2026-12-09 | Aceita (complementa o ADR-025 e o ADR-031)
 *Contexto:* o ADR-025 definiu o deploy como "gravar o `IMAGE_TAG` e disparar o instance refresh", mas deixou em aberto o que conferir antes, o que fazer com um grupo em 0 instâncias, como provar que o site não saiu do ar e o destino dos arquivos da sprint 1. A regra de migração da seção 9.4 dependia de alguém lembrar dela. *Decisão:* (1) o `18_deploy.sh` não muda nada antes de conferir o formato do SHA, as três imagens no GHCR e os dois arquivos compose no commit; (2) a regra de migração é **verificada pelo script**: a comparação `novo...atual` da API do GitHub lista os commits do SHA em produção que o novo não tem, e um arquivo em `backend/alembic/versions/` entre eles interrompe o deploy (`SKIP_MIGRATION_CHECK=1` só para a API do GitHub fora do ar); (3) refresh com `MinHealthyPercentage=100`, `MaxHealthyPercentage=200` e `SkipMatching=false` (o launch template não muda num deploy, e com `true` nenhuma instância seria trocada); (4) grupo em 0 instâncias não é trocado; (5) o script mede a disponibilidade com um `curl` por segundo em `/api/health` pela CloudFront durante o refresh, gravado em `infra/.state/`; (6) o deploy continua manual, sem credencial da AWS no GitHub; (7) o Nginx fica só HTTP num arquivo, com `X-Forwarded-Proto: https` fixo, e o `docker-compose.prod.yml` e o `deploy.sh` da sprint 1 saem do repositório. *Alternativas:* deploy automático por GitHub Actions com role OIDC (exige role nova no IAM e muda o ADR-031 na véspera da apresentação; fica como evolução, seção 14); conferir migrações com o `git` do CloudShell (depende de o clone estar atualizado e de o SHA atual existir nele); manter os arquivos da sprint 1 (configuração quebrada no repositório, que ninguém pode mais usar). *Consequências:* um SHA sem imagens, sem os composes ou atrás de uma migração é recusado antes de qualquer mudança; a evidência de "deploy sem indisponibilidade" sai do próprio script; o deploy depende da API pública do GitHub (60 consultas por hora sem login), com a opção de pular a comparação.
+
+**ADR-038 — Sessões do banco limitadas no event loop e health check fora do threadpool (issue #129)** | 2026-12-09 | Aceita (complementa o ADR-027)
+*Contexto:* na rampa até 300 usuários da #88, o app ficou fora de 08:51 a 09:09 e o ASG trocou a instância três vezes por falha no health check, com CPU de 4 a 15%, memória em 35% e 6 conexões no RDS. Os logs mostram ~640 `QueuePool limit of size 3 overflow 2 reached ... timeout 30.00` por instância e o Nginx com 499 no `/api/health/live`. Era um deadlock: as rotas e o `get_db` síncronos rodam no threadpool do Starlette (40 threads); a requisição segura a conexão até o fim e ainda precisa de outra thread depois da rota (serialização do `response_model`); com as 40 threads esperando conexão, ninguém devolvia a sua. O `/api/health/live`, síncrono, entrava na mesma fila, e a política de CPU nunca agia. *Decisão:* (1) o `get_db` passa a ser `async` e reserva uma vaga de um `SessionLimiter` (`anyio.Semaphore` com `DB_POOL_SIZE + DB_MAX_OVERFLOW` vagas, em `core/database.py`) antes de abrir a sessão, e fecha a sessão no threadpool; quem espera vaga fica no event loop, sem ocupar thread, e quem tem vaga sempre acha conexão livre; (2) sem vaga em `DB_POOL_TIMEOUT` segundos (padrão 10), a requisição recebe 503 `DATABASE_UNAVAILABLE`; o mesmo valor vira o `pool_timeout` do SQLAlchemy (antes, 30 s); (3) `health_live` como `async def`. As rotas e os services continuam síncronos. *Alternativas:* SQLAlchemy assíncrono em todas as rotas e services (resolve, mas é uma reescrita no fim da sprint); aumentar o pool ou o threadpool (só adia o deadlock para uma carga maior e gasta conexões do `db.t4g.micro`); `--limit-concurrency` do Uvicorn (responde 503 também ao health check e derruba a instância do mesmo jeito). *Consequências:* acima da capacidade, a instância responde mais devagar ou com 503 nas rotas com banco, mas continua saudável no target group e não é trocada em laço; reproduzido localmente com a API real e pool 3 + 2 sob 200 clientes: antes, 5 respostas OK e 5 de 6 health checks com timeout; depois, 1.163 OK, nenhum erro e todos os health checks com 200. Escalar por carga, e não só por CPU, é a #130.
+
+**ADR-039 — Escala por requisições, health check tolerante e 2 processos da API (issue #130)** | 2026-12-09 | Aceita (complementa o ADR-028 e o ADR-036)
+*Contexto:* na rampa da #88, a API travou (deadlock da #129, ADR-038) com a CPU entre 4% e 15% e a memória em 35%; nenhuma das duas políticas disparou, e o health check (3 falhas de 5 s) fez o ASG trocar a única instância três vezes, sem acrescentar nenhuma. A API também rodava um só processo numa `t3.small` de 2 vCPU. *Decisão:* (1) política `proto2-app-req` de target tracking em `ALBRequestCountPerTarget` com alvo de 1.200 requisições/min por instância (a #88 mediu ~340/min com 20 usuários e CPU em ~10%), somada às de CPU e memória; (2) health check do `proto2-tg-app` com timeout de 10 s e 5 falhas (75 s até a instância sair do grupo); (3) `WEB_CONCURRENCY=2` no serviço `api` do `docker-compose.app.yml`, um processo por vCPU, sem mudar o `entrypoint.sh`; (4) tudo pelo `19_app_resiliencia.sh`, que pode rodar de novo sem duplicar nada. *Alternativas:* mínimo de 2 instâncias (dobra o custo fixo e não resolve uma carga que derruba as duas); baixar o alvo de CPU (não reage a um gargalo que não usa CPU); escala agendada para os testes (não cobre carga inesperada). *Consequências:* o grupo cresce com a carga mesmo quando o gargalo não é CPU nem memória; uma instância sobrecarregada tem 75 s para se recuperar antes de ser trocada; o pior caso de conexões no RDS sobe para 45 (3 instâncias × 2 processos × 5 + 3 workers × 5), abaixo das ~80 do `db.t4g.micro`. O alvo de 1.200 é revisto no reteste da #88.
 
 <!-- Novas decisões: adicionar abaixo, numeração sequencial -->

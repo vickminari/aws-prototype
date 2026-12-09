@@ -24,7 +24,7 @@ from app.models import ImageMetadata, MediaObject, User
 from app.schemas.file import FileDetail, UploadForm, UploadInit, UploadTicket, media_type_for
 from app.services import quota_service
 from app.services.file_service import file_detail, get_owned_file
-from app.services.media_types import detect_media_type, validate_declared_format
+from app.services.media_types import DetectedMedia, detect_media_type, validate_declared_format
 from app.services.processing.images import process_image
 from app.services.queue import QueueService
 from app.services.storage import StorageService
@@ -164,8 +164,15 @@ def complete_upload(
     try:
         detected = detect_media_type(media.original_filename, media.mime_type, content_prefix)
     except UnsupportedFileError:
-        _discard_invalid_upload(db, storage, media)
-        raise
+        if media.mime_type != "image/svg+xml":
+            _discard_invalid_upload(db, storage, media)
+            raise
+        # The SVG root may be beyond the signature prefix; process_image validates the full XML.
+        detected = DetectedMedia(
+            media_type=media.media_type,
+            mime_type=media.mime_type,
+            extension=media.extension,
+        )
 
     actual_size = object_info.size_bytes
     if actual_size < media.size_bytes:

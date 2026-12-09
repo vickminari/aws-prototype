@@ -1,10 +1,11 @@
 """Conexão com o banco: engine, fábrica de sessões e base declarativa dos modelos (ARQ §5.4)."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
+import anyio
 from sqlalchemy import (
     Connection,
     DateTime,
@@ -18,6 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.core.config import get_settings
+from app.core.exceptions import DatabaseUnavailableError
 
 # Nomes previsíveis para constraints e índices: o Alembic consegue alterá-los/removê-los
 # depois sem depender dos nomes gerados por cada banco.
@@ -68,14 +70,18 @@ CONNECT_TIMEOUT_SECONDS = 5
 MIGRATION_LOCK_KEY = 2026_11_26_64
 
 
-def engine_options(database_url: str, *, pool_size: int, max_overflow: int) -> dict[str, Any]:
+def engine_options(
+    database_url: str, *, pool_size: int, max_overflow: int, pool_timeout: float
+) -> dict[str, Any]:
     """Opções do `create_engine` para a URL informada.
 
     No PostgreSQL:
     - `connect_timeout` limita a espera por conexão: com o RDS inacessível (SG, rede),
       o health check responde 503 em segundos em vez de travar a requisição;
     - o pool fica pequeno (`DB_POOL_SIZE`/`DB_MAX_OVERFLOW`, padrão 3 + 2): com várias
-      instâncias no ASG, a soma precisa caber nas ~80 conexões do `db.t4g.micro`.
+      instâncias no ASG, a soma precisa caber nas ~80 conexões do `db.t4g.micro`;
+    - `pool_timeout` (`DB_POOL_TIMEOUT`, padrão 10 s; o do SQLAlchemy é 30 s) é só a
+      última barreira: com o `SessionLimiter` na frente, ninguém deveria esperar aqui.
 
     O SQLite dos testes usa o pool padrão.
     """
@@ -84,7 +90,48 @@ def engine_options(database_url: str, *, pool_size: int, max_overflow: int) -> d
         options["connect_args"] = {"connect_timeout": CONNECT_TIMEOUT_SECONDS}
         options["pool_size"] = pool_size
         options["max_overflow"] = max_overflow
+        options["pool_timeout"] = pool_timeout
     return options
+
+
+class SessionLimiter:
+    """Limita quantas sessões do banco ficam abertas ao mesmo tempo no processo (ADR-038).
+
+    As rotas síncronas rodam no threadpool do Starlette (40 threads), e o pool do
+    SQLAlchemy tem só `DB_POOL_SIZE + DB_MAX_OVERFLOW` conexões. Uma requisição segura a
+    conexão até o fim e ainda precisa de outra thread depois da rota (serialização da
+    resposta). Sob carga, as 40 threads ficavam presas esperando conexão e quem tinha a
+    conexão não conseguia thread para devolvê-la: deadlock até o `pool_timeout` (#129).
+
+    Com uma vaga por conexão, esperada no event loop antes de abrir a sessão, quem espera
+    não ocupa thread e quem tem a vaga sempre encontra conexão livre no pool.
+
+    Args:
+        limit: número de vagas; use o total do pool (`pool_size + max_overflow`).
+        timeout: segundos de espera por uma vaga antes de desistir.
+    """
+
+    def __init__(self, *, limit: int, timeout: float) -> None:
+        # anyio.Semaphore não fica preso a um event loop (cada TestClient cria o seu)
+        self._semaphore = anyio.Semaphore(limit)
+        self._timeout = timeout
+
+    @asynccontextmanager
+    async def slot(self) -> AsyncIterator[None]:
+        """Reserva uma vaga enquanto o bloco roda e a libera ao sair, mesmo com erro.
+
+        Raises:
+            DatabaseUnavailableError: se nenhuma vaga abrir dentro do `timeout` (503).
+        """
+        try:
+            with anyio.fail_after(self._timeout):
+                await self._semaphore.acquire()
+        except TimeoutError as exc:
+            raise DatabaseUnavailableError() from exc
+        try:
+            yield
+        finally:
+            self._semaphore.release()
 
 
 @contextmanager
@@ -116,6 +163,12 @@ engine = create_engine(
         _settings.database_url,
         pool_size=_settings.db_pool_size,
         max_overflow=_settings.db_max_overflow,
+        pool_timeout=_settings.db_pool_timeout,
     ),
 )
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+# Uma vaga por conexão do pool do engine acima (ADR-038)
+session_limiter = SessionLimiter(
+    limit=_settings.db_pool_size + _settings.db_max_overflow,
+    timeout=_settings.db_pool_timeout,
+)

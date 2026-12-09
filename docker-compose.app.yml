@@ -29,6 +29,10 @@ services:
       # A API aplica as migrações ao iniciar; o worker usa 0 (ADR-027). Com várias
       # instâncias subindo juntas, o advisory lock do Alembic deixa uma migrar por vez.
       RUN_MIGRATIONS: "1"
+      # 2 processos do Uvicorn, um por vCPU da t3.small (ADR-039). O Uvicorn lê esta
+      # variável quando não recebe --workers. Cada processo tem o seu pool (3 + 2): com
+      # 3 instâncias são 30 conexões no RDS, mais as do worker.
+      WEB_CONCURRENCY: "2"
     restart: unless-stopped
     # /api/health/live não consulta o banco, como o health check do ALB (ADR-027): uma
     # oscilação do RDS não marca o container como doente. A imagem python:slim não tem curl.

@@ -272,6 +272,57 @@ def test_complete_image_returns_ready_file_with_thumbnail_and_properties(
     assert auth_user.storage_used_bytes == len(content)
 
 
+def test_complete_svg_with_root_after_signature_prefix(
+    csrf_client, auth_user, db_session, upload_storage
+):
+    content = (
+        b"<!--"
+        + b"x" * 80
+        + b'--><svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"/>'
+    )
+    initialized = _successful_init_upload(
+        csrf_client,
+        filename="image.svg",
+        size_bytes=len(content),
+        content_type="image/svg+xml",
+    )
+    media = _media_for(db_session, initialized["file_id"])
+    staging_key = initialized["upload"]["fields"]["key"]
+    upload_storage.write(staging_key, content)
+
+    response = _complete_upload(csrf_client, str(media.id))
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ready"
+    assert data["image"]["width"] == 640
+    assert data["image"]["height"] == 480
+    assert upload_storage.objects[media.thumbnail_key] == content
+    assert auth_user.storage_used_bytes == len(content)
+
+
+def test_complete_rejects_non_svg_xml_after_signature_prefix(
+    csrf_client, auth_user, db_session, upload_storage
+):
+    content = b"<!--" + b"x" * 80 + b"--><html/>"
+    initialized = _successful_init_upload(
+        csrf_client,
+        filename="image.svg",
+        size_bytes=len(content),
+        content_type="image/svg+xml",
+    )
+    media = _media_for(db_session, initialized["file_id"])
+    staging_key = initialized["upload"]["fields"]["key"]
+    upload_storage.write(staging_key, content)
+
+    response = _complete_upload(csrf_client, str(media.id))
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "INVALID_MEDIA"
+    assert media.storage_key in upload_storage.deleted
+    assert auth_user.storage_used_bytes == 0
+
+
 def test_complete_video_queues_file_for_processing(
     csrf_client, auth_user, app, db_session, upload_storage
 ):

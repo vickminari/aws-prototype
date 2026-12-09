@@ -98,6 +98,7 @@ def test_settings_sprint2_defaults_follow_architecture(monkeypatch):
     assert settings.aws_endpoint_url is None
     assert settings.run_migrations is True
     assert (settings.db_pool_size, settings.db_max_overflow) == (3, 2)
+    assert settings.db_pool_timeout == 10
     assert settings.video_max_duration_seconds == 600
 
 
@@ -127,6 +128,7 @@ def test_settings_sqs_queue_without_url_raises():
         "upload_url_expire_seconds",
         "pending_upload_ttl_minutes",
         "db_pool_size",
+        "db_pool_timeout",
         "video_max_duration_seconds",
     ],
 )
