@@ -168,7 +168,7 @@ Recursos novos com prefixo `proto2-` e tags `Project=proto2` e `Owner` (ADR-019)
 
 ## 4. Passo a passo
 
-Executado em 2026-12-08, das 20:00 às 20:45 (Brasília; 23:00 às 23:45 UTC), no CloudShell.
+Executado em 2026-12-08, das 20:00 às 21:52 (Brasília; 23:00 às 00:52 UTC), no CloudShell.
 
 **Preparação:** o repositório na `dev`, o responsável e o `IMAGE_TAG` com o commit do merge das issues #85 e #86 (seção 2). O parâmetro já existia, criado para os workers (report 17), e passou à versão 2.
 
@@ -489,6 +489,10 @@ Memória média e máxima do grupo, por minuto:
 ```
 
 Do envio do comando ao lançamento da instância nova: **4 min 14 s**, dos quais ~1 min é a instalação do `stress-ng` e a primeira coleta do agente; da memória acima de 80% ao lançamento, os 3 min da avaliação do alarme mais 4 s. Ao contrário do teste de CPU, o grupo parou em 2: com a instância nova a média caiu para ~53%, abaixo do alvo, porque o `stress-ng` só ocupa a memória da instância em que roda.
+
+![Alarmes do target tracking: o alto de memória "In alarm" desde 00:28:09 (mem_used_percent > 80 por 3 minutos); o baixo de memória com o limiar em 56](img/report_16_asg_app_07_alarme_memoria.png)
+
+![Atividades do proto2-asg-app: lançamento da i-0474ba30b6c6b6aaf pelo alarme alto de memória e encerramento pelo alarme baixo, ambos pela política proto2-app-mem-80](img/report_16_asg_app_08_atividades_memoria.png)
 
 ### 7.6 Logs
 
