@@ -1,16 +1,25 @@
-# Protótipo 1 — Aplicação Web na AWS
+# Sistema de Gerenciamento Multimídia (SGM) na AWS
 
 [![CI](https://github.com/vickminari/aws-prototype/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vickminari/aws-prototype/actions/workflows/ci.yml)
+[![Imagens](https://github.com/vickminari/aws-prototype/actions/workflows/images.yml/badge.svg?branch=main)](https://github.com/vickminari/aws-prototype/actions/workflows/images.yml)
 
-Protótipo da disciplina **Tópicos em Engenharia de Software (Engenharia de Software aplicada à AWS)** — UFPI.
+Protótipos da disciplina **Tópicos em Engenharia de Software (Engenharia de Software aplicada à AWS)** — UFPI.
 
-Aplicação web com cadastro de usuários, login/logout, dashboard e edição de perfil (com foto armazenada no S3), hospedada na AWS em uma VPC própria com EC2, Elastic IP, RDS PostgreSQL e S3, servida por HTTPS.
+O SGM é um "drive" na nuvem: cada usuário envia, organiza, pesquisa e reproduz as **próprias** imagens, áudios e vídeos, com cota de 100 MB. As propriedades de cada arquivo são extraídas automaticamente (dimensões e EXIF das imagens; duração, codecs e taxas de áudio e vídeo), as imagens e os vídeos ganham miniatura e os vídeos ganham versões 1080p, 720p e 480p, escolhidas no player.
 
-**Produção:** **<https://52-15-241-143.sslip.io>** (região `us-east-2`). O endereço depende da EC2 e do RDS ligados; depois do teardown (report 08) ele deixa de responder.
+Na AWS, a aplicação roda atrás da **CloudFront** (HTTPS) e de um **Application Load Balancer**, num **Auto Scaling group** que escala por CPU e por memória. O processamento de áudio e vídeo vai para uma **fila SQS**, consumida por **workers** com Auto Scaling próprio, que sobe de 0 instância conforme o tamanho da fila. Os arquivos ficam num bucket **S3** privado e os dados no **RDS PostgreSQL**.
+
+**Produção:** **<https://d650hdzjflpz8.cloudfront.net>** (região `us-east-2`). O endereço depende dos grupos de Auto Scaling e do RDS ligados (fora do horário de uso o app fica em 0 instância, ADR-032); depois do teardown (report 08, #26) ele deixa de responder.
+
+| Sprint | Período | Entrega |
+|---|---|---|
+| 1 — Protótipo 1 | até 16/11/2026 | Cadastro, login e logout, dashboard, perfil com foto no S3; EC2 + Elastic IP + RDS numa VPC própria, HTTPS com Let's Encrypt |
+| 2 — Protótipo 2 (SGM) | 26/11 a 09/12/2026 | Upload, processamento, listagem, pesquisa e visualização de mídia; CloudFront, ALB, Auto Scaling do app e dos workers, SQS, deploy por instance refresh |
+
+O protótipo 1 continua dentro do SGM (cadastro, login e perfil não mudaram de comportamento). A EC2 da sprint 1 foi desligada no cutover (#87, [report 18](docs/aws/report_18_deploy_proto2.md)).
 
 ## Sumário
 
-- [Sprint 2 (em andamento)](#sprint-2-em-andamento)
 - [Funcionalidades](#funcionalidades)
 - [Arquitetura](#arquitetura)
 - [Stack](#stack)
@@ -21,77 +30,70 @@ Aplicação web com cadastro de usuários, login/logout, dashboard e edição de
 - [Documentação](#documentação)
 - [Equipe e responsabilidades](#equipe-e-responsabilidades)
 
-## Sprint 2 (em andamento)
-
-De 26/11 a 09/12/2026 o protótipo vira um **Sistema de Gerenciamento Multimídia (SGM)**: um "drive" onde cada usuário envia, organiza, pesquisa e visualiza imagens, áudios e vídeos, com cota de 100 MB. As propriedades de cada arquivo são extraídas automaticamente (EXIF das imagens, duração e codecs de áudio e vídeo) e os vídeos ganham versões 1080p, 720p e 480p.
-
-Na AWS, a aplicação passa a rodar atrás de **CloudFront** (HTTPS) e de um **Application Load Balancer**, num **Auto Scaling group** que escala por CPU e memória. O processamento de áudio e vídeo vai para uma **fila SQS** consumida por **workers** com Auto Scaling próprio, que escala pelo tamanho da fila. Autenticação, perfil, VPC e RDS da sprint 1 continuam.
-
-| Marco | Período | O que fica pronto |
-|---|---|---|
-| M4 — Fundação | 26–27/11 | Documentos, modelo de dados e contratos da API, imagens no GHCR, layout do drive |
-| M5 — Mídia, processamento e infraestrutura | 27/11–03/12 | Upload, pesquisa, processamento das três mídias, worker, telas e recursos AWS (bucket, fila, roles, SGs, ALB, CloudFront) |
-| M6 — Escala e deploy | 01–05/12 | Auto Scaling do app e dos workers, deploy por instance refresh, desligamento da EC2 da sprint 1 |
-| M7 — Entrega | 06–09/12 | Teste de carga, validação em produção, documentos finais e apresentação |
-
-- Requisitos: [`docs/REQUISITOS.md`](docs/REQUISITOS.md). Arquitetura e decisões: [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) (ADR-019 a ADR-030).
-- Tarefas: [issues #62 a #91](https://github.com/vickminari/aws-prototype/milestones), com responsáveis, dependências e critérios de aceite. Regras de tags e reports da sprint 2: [`CONTRIBUTING.md`](CONTRIBUTING.md#8-sprint-2-milestones-labels-e-reports).
-
-O restante deste README descreve a sprint 1 e é reescrito no fim da sprint 2 (#90).
-
 ## Funcionalidades
 
 | Área | O que faz |
 |---|---|
-| Cadastro | Nome completo, username, email, senha (mín. 8 caracteres, com letra e número) e descrição; email e username únicos |
-| Login e logout | Login por username **ou** email; sessão em cookie `HttpOnly` com JWT de 60 min; logout revoga o token no servidor |
-| Dashboard | Rota protegida com menu lateral (Início, Meu perfil, Alterar senha, Sair), que vira menu por botão no celular |
-| Perfil | Edição de nome, username, email e descrição; data de criação da conta |
-| Foto de perfil | Upload com pré-visualização, JPEG/PNG/WebP de até 2 MB (tipo conferido pelo conteúdo do arquivo), guardada num bucket S3 privado e exibida por URL pré-assinada; remoção da foto |
-| Senha | Troca com a senha atual e regras de força conferidas ao vivo |
-| Segurança | Senhas com Argon2id, proteção CSRF em todas as escritas, HTTPS com certificado Let's Encrypt, banco em subnet privada |
-| Interface | Tema claro/escuro e transições suaves entre telas |
+| Conta | Cadastro (nome, username, email, senha forte, descrição), login por username **ou** email, logout com revogação do token, perfil com foto, troca de senha |
+| Upload | Botão **Novo** ou arrastar e soltar, vários arquivos em fila, barra de progresso; o navegador envia **direto ao S3** por POST pré-assinado (3 passos: iniciar, enviar, concluir) |
+| Formatos | Imagens JPEG, PNG, GIF, SVG e WebP; áudios MP3, WAV, OGG e FLAC; vídeos MP4, AVI, MOV e WebM. O tipo real é conferido pelo conteúdo do arquivo (magic bytes), não pela extensão |
+| Cota | 100 MB por usuário, reservada no início do upload; barra de uso no menu; arquivo que não cabe é recusado com o espaço livre na mensagem |
+| Imagens | Miniatura e propriedades (dimensões, profundidade de cor, DPI, EXIF com câmera, exposição, data e GPS) geradas na conclusão do upload |
+| Vídeos | No worker, com FFmpeg: duração, resolução, fps, codecs e taxa de bits, miniatura do 1º quadro e versões 1080p, 720p e 480p (sem aumentar a resolução original) |
+| Áudios | No worker, com ffprobe: duração, taxa de bits, taxa de amostragem e canais |
+| Meu Drive | Grade com miniatura, filtros por tipo, pesquisa por palavra-chave no nome, na descrição e nas tags (sem diferenciar acento e maiúsculas), ordenação e selo de "Processando" ou "Falhou" |
+| Visualização | Prévia conforme o tipo (`<img>`, `<audio>`, player de vídeo com **seleção de qualidade**, padrão 1080p), painel de propriedades, edição de nome, descrição, tags e gênero, download e exclusão (que devolve a cota) |
+| Segurança | Bucket privado com URLs pré-assinadas de até 1 h; arquivo de outro usuário responde 404; senhas com Argon2id; JWT em cookie `HttpOnly` com proteção CSRF; ALB alcançável só pela CloudFront (prefix list + header secreto); RDS em subnet privada |
+| Interface | Responsiva (celular ao desktop), tema claro e escuro, estados de carregando, vazio e erro |
+
+Requisitos, regras de negócio e RNFs mensuráveis: [`docs/REQUISITOS.md`](docs/REQUISITOS.md).
 
 ## Arquitetura
 
 ```mermaid
 flowchart LR
-    U["Navegador"] -- "HTTPS" --> EIP[("Elastic IP 52.15.241.143<br/>52-15-241-143.sslip.io")]
+    U["Navegador"] -- "HTTPS" --> CF["CloudFront proto2-cdn<br/>d650hdzjflpz8.cloudfront.net"]
+    U -- "POST e GET pré-assinados" --> S3
 
     subgraph VPC["VPC proto1-vpc 10.0.0.0/16 — us-east-2"]
-      subgraph PUB["Subnet pública 10.0.1.0/24"]
-        subgraph EC2["EC2 proto1-app — sg-web: 80, 443"]
-          NGINX["Nginx<br/>React + proxy /api"] --> API["FastAPI"]
-        end
+      ALB["ALB proto2-alb<br/>só aceita a CloudFront"]
+      subgraph APP["ASG proto2-asg-app (1 a 3, CPU ou RAM > 80%)"]
+        WEB["Nginx: React + proxy /api"] --> API["FastAPI"]
       end
-      subgraph PRIV["Subnets privadas 10.0.11.0/24 + 10.0.12.0/24"]
-        RDS[("RDS PostgreSQL<br/>sg-db: 5432 só da EC2")]
+      subgraph WK["ASG proto2-asg-worker (0 a 3, pela fila)"]
+        W["worker: FFmpeg / ffprobe"]
       end
+      RDS[("RDS PostgreSQL<br/>subnets privadas")]
     end
 
-    S3[("S3 avatares<br/>privado")]
-    SSM["Parameter Store<br/>segredos"]
+    S3[("S3 proto2-media<br/>privado, users/uid/...")]
+    SQS[["SQS proto2-media-jobs<br/>+ DLQ"]]
 
-    EIP --> NGINX
+    CF -- "HTTP + X-Origin-Verify" --> ALB --> WEB
     API --> RDS
-    API -- "role da EC2,<br/>endpoint do S3" --> S3
-    EC2 -. "deploy.sh gera o .env" .-> SSM
+    API -- "presign, miniatura de imagem" --> S3
+    API -- "job de áudio/vídeo" --> SQS
+    W -- "long polling" --> SQS
+    W --> S3
+    W --> RDS
 ```
 
-O diagrama completo (subnets, tabelas de rotas, IDs, role, certbot, Session Manager), o fluxo de uma requisição autenticada e o fluxo do deploy estão na [§2 da ARQUITETURA.md](docs/ARQUITETURA.md#2-visão-geral-da-arquitetura).
+O diagrama completo (subnets, security groups, roles, Parameter Store, CloudWatch, GHCR), os fluxos do upload em 3 passos, do processamento de vídeo e do deploy estão na [§2 da ARQUITETURA.md](docs/ARQUITETURA.md#2-visão-geral-da-arquitetura).
 
-O backend segue **MVC + Service**: schemas Pydantic (View), controllers finos, services com as regras de negócio e models SQLAlchemy ([§5](docs/ARQUITETURA.md#5-backend)). Frontend e API ficam na mesma origem: o Nginx serve o React e encaminha `/api/` para a API, sem CORS.
+O backend segue **MVC + Service** ([§5.2](docs/ARQUITETURA.md#52-camadas-e-responsabilidades)): schemas Pydantic (View), controllers finos, services com as regras de negócio e models SQLAlchemy. O **worker** é um ponto de entrada fino como um controller: lê a mensagem da fila, chama um service e confirma ou devolve a mensagem. Os services de processamento (`services/processing/`) são puros: recebem um caminho de arquivo e devolvem os dados extraídos e os arquivos gerados, sem acessar S3, SQS ou banco. Frontend e API ficam na mesma origem: o Nginx serve o React e encaminha `/api/` para a API, sem CORS.
 
 ## Stack
 
 | Camada | Tecnologia |
 |---|---|
-| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Alembic, Pydantic v2, JWT (PyJWT), Argon2 (pwdlib), boto3 |
-| Frontend | React 19, TypeScript, Vite, React Router 7, Tailwind CSS 4, React Hook Form + Zod, Axios |
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Alembic, Pydantic v2, PyJWT, Argon2 (pwdlib), boto3, Pillow, filetype, defusedxml |
+| Worker | Mesma base do backend + **FFmpeg/ffprobe**, consumindo a fila por long polling |
+| Frontend | React 19, TypeScript, Vite, React Router 7, Tailwind CSS 4, React Hook Form + Zod, Axios, Sonner |
 | Banco | PostgreSQL 16 (Amazon RDS); SQLite em memória nos testes |
-| Infraestrutura | AWS `us-east-2`: VPC, subnets, route tables, security groups, EC2, Elastic IP, RDS, S3 + VPC endpoint, IAM role, Parameter Store, Session Manager, Budgets |
-| Deploy | Docker Compose na EC2 (Nginx, API e certbot), HTTPS com Let's Encrypt |
-| Qualidade | pytest + cobertura, ruff, Vitest + Testing Library, ESLint, Prettier, GitHub Actions |
+| Fila | Amazon SQS + DLQ; ElasticMQ no desenvolvimento local; implementação em memória nos testes |
+| Infraestrutura | AWS `us-east-2`: CloudFront, ALB, EC2 Auto Scaling (launch templates, target tracking e step scaling), SQS, S3 + VPC endpoint, RDS, IAM roles, Parameter Store, Session Manager, CloudWatch (Agent, alarmes e Logs), Budgets |
+| Entrega | GitHub Actions publica as imagens `api`, `worker` e `web` no GHCR com tag = SHA; deploy por *instance refresh* dos dois ASGs |
+| Qualidade | pytest + cobertura, moto (S3 e SQS falsos), ruff, Vitest + Testing Library, ESLint, Prettier, smoke test das imagens |
 
 ## Como rodar localmente
 
@@ -102,13 +104,13 @@ git clone https://github.com/vickminari/aws-prototype.git
 cd aws-prototype
 ```
 
-1. **API + PostgreSQL**, na raiz do repositório:
+1. **Backend completo** (PostgreSQL, API, fila e worker), na raiz do repositório:
 
    ```bash
    docker compose up --build
    ```
 
-   API em <http://localhost:8000/api/health> e Swagger em <http://localhost:8000/api/docs>. As migrações rodam ao subir o container. Nenhum `.env` é necessário: os valores de desenvolvimento já funcionam (veja [`backend/.env.example`](backend/.env.example)).
+   Sobem quatro serviços: `db` (PostgreSQL 16), `api` (FastAPI com hot reload), `elasticmq` (fila compatível com o SQS, com a `proto2-media-jobs` e a DLQ de [`infra/dev/elasticmq.conf`](infra/dev/elasticmq.conf)) e `worker` (FFmpeg). API em <http://localhost:8000/api/health> e Swagger em <http://localhost:8000/api/docs>. As migrações rodam ao subir a API. Nenhum `.env` é necessário: os valores de desenvolvimento já funcionam (veja [`backend/.env.example`](backend/.env.example)).
 
 2. **Frontend**, em outro terminal:
 
@@ -120,13 +122,13 @@ cd aws-prototype
 
    Abra <http://localhost:5173>. O Vite encaminha `/api` para a API na porta 8000.
 
-Em desenvolvimento a sessão usa o cookie `access_token` sem `Secure` (funciona em HTTP) e as fotos ficam em `backend/media/`. Detalhes, como rodar a API sem Docker e como criar migrações: [backend/README.md](backend/README.md) e [frontend/README.md](frontend/README.md).
+Em desenvolvimento os arquivos ficam no volume `media`, compartilhado pela API e pelo worker (`STORAGE_BACKEND=local`): o "POST pré-assinado" vai para a rota `/api/files/_local-upload`, que simula o S3 com um token assinado. Assim o fluxo inteiro (upload, fila, worker, versões de vídeo) roda sem AWS. Depois de mudar o código do worker: `docker compose up -d --build worker`. Detalhes, como rodar a API sem Docker, inspecionar a fila e criar migrações: [backend/README.md](backend/README.md) e [frontend/README.md](frontend/README.md).
 
 ## Como rodar os testes
 
 ```bash
 cd backend
-pip install -e ".[dev]"         # ou: uv sync --extra dev
+uv sync --extra dev             # ou: pip install -e ".[dev]"
 pytest --cov=app                # testes + cobertura (mínimo exigido: 70%)
 ruff check . && ruff format --check .
 ```
@@ -138,31 +140,25 @@ npm run test -- --run           # Vitest
 npm run lint && npm run format:check && npm run build
 ```
 
-Os testes do backend não precisam de PostgreSQL (SQLite em memória). Resultado na `main` em 2026-11-15: **backend com 400 testes e 96% de cobertura**; **frontend com 30 testes em 10 arquivos**.
+Os testes do backend não precisam de PostgreSQL nem de AWS: usam SQLite em memória, `moto` para o S3 e o SQS e a fila em memória. As mídias de teste são geradas dentro dos próprios testes (Pillow e `ffmpeg -f lavfi`); os testes com FFmpeg de verdade são pulados se ele não estiver instalado. Resultado na `dev` em 2026-12-08: **backend com 752 testes e 96% de cobertura**; **frontend com 107 testes em 17 arquivos**.
 
-O CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) roda os mesmos comandos em todo PR e em todo push na `main` e na `dev`, nos jobs **Backend** e **Frontend**. O backend foi feito com TDD: em cada funcionalidade, os commits `test(...)` vêm antes dos `feat(...)` ([§6](docs/ARQUITETURA.md#6-estratégia-de-testes-tdd-simplificado)).
+O CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) roda os mesmos comandos em todo PR e em todo push na `main` e na `dev`, nos jobs **Backend** e **Frontend**. O backend foi feito com TDD: em cada funcionalidade, os commits `test(...)` vêm antes dos `feat(...)` ([§6](docs/ARQUITETURA.md#6-estratégia-de-testes-tdd-simplificado)). O teste de carga (Locust, #88) e a validação em produção (#89) ficam no documento de testes da #89.
 
 ### Imagens Docker (GHCR)
 
-Cada push na `main` ou na `dev` também roda o workflow [`images.yml`](.github/workflows/images.yml), que publica três imagens públicas no GitHub Container Registry (ADR-025). Antes de publicar, ele roda cada imagem e faz um smoke test ([`smoke-test.sh`](.github/scripts/smoke-test.sh), #107); se uma falhar, nenhuma é publicada. Nos PRs roda só o smoke test. As imagens aparecem em **Packages**, na página do repositório:
+Cada push na `main` ou na `dev` também roda o workflow [`images.yml`](.github/workflows/images.yml), que publica três imagens públicas no GitHub Container Registry (ADR-025). Antes de publicar, ele roda cada imagem e faz um smoke test ([`smoke-test.sh`](.github/scripts/smoke-test.sh), #107); se uma falhar, nenhuma é publicada. Nos PRs roda só o smoke test.
 
 | Imagem | Origem |
 |---|---|
 | `ghcr.io/vickminari/aws-prototype-api` | `backend/Dockerfile`, target `api` |
 | `ghcr.io/vickminari/aws-prototype-worker` | `backend/Dockerfile`, target `worker` (API + FFmpeg) |
-| `ghcr.io/vickminari/aws-prototype-web` | `frontend/Dockerfile` |
+| `ghcr.io/vickminari/aws-prototype-web` | `frontend/Dockerfile` (Nginx com o build do React) |
 
-A tag é o **SHA completo do commit** (ex.: `ghcr.io/vickminari/aws-prototype-api:<sha>`); a tag `dev` ou `main` aponta para a última imagem da branch, só para consulta. O pull não precisa de login:
-
-```bash
-docker pull ghcr.io/vickminari/aws-prototype-api:$(git rev-parse origin/dev)
-```
-
-**Qual SHA está implantado:** é o valor do parâmetro `/proto2/prod/IMAGE_TAG`, que o deploy grava (#87): `aws ssm get-parameter --name /proto2/prod/IMAGE_TAG --query Parameter.Value --output text` no CloudShell. Para ver o commit: `git show <sha>`.
+A tag é o **SHA completo do commit** (ex.: `ghcr.io/vickminari/aws-prototype-api:<sha>`); a tag `dev` ou `main` aponta para a última imagem da branch, só para consulta. O pull não precisa de login.
 
 ## Deploy na AWS
 
-A infraestrutura foi criada com os scripts AWS CLI de [`infra/scripts/`](infra/scripts/) (executados no CloudShell) ou pelo console, sempre documentada nos reports abaixo. Na sprint 2 a aplicação roda em instâncias de Auto Scaling atrás da CloudFront e do ALB, com as imagens do GHCR (`docker-compose.app.yml` e `docker-compose.worker.yml`); nada é construído nas máquinas.
+A infraestrutura foi criada com os scripts AWS CLI de [`infra/scripts/`](infra/scripts/) (executados no CloudShell, em ordem numérica) ou pelo console, sempre documentada nos reports abaixo. As instâncias dos dois ASGs sobem pelo user data ([`infra/ec2/`](infra/ec2/)): instalam Docker, geram o `.env` a partir do Parameter Store (`/proto2/prod/`) e rodam as imagens do GHCR com o [`docker-compose.app.yml`](docker-compose.app.yml) ou o [`docker-compose.worker.yml`](docker-compose.worker.yml). Nada é construído nas máquinas.
 
 O deploy não é automático: um merge só publica as imagens com a tag = SHA do commit. Para colocar uma versão no ar, no **CloudShell**, na raiz do repositório:
 
@@ -171,11 +167,31 @@ export OWNER=SeuNome
 IMAGE_TAG=<sha completo> bash infra/scripts/18_deploy.sh
 ```
 
-O [`18_deploy.sh`](infra/scripts/18_deploy.sh) confere as imagens e as migrações, grava o SHA em `/proto2/prod/IMAGE_TAG` e troca as instâncias dos dois grupos por *instance refresh*, sem tirar o site do ar. Rollback é o mesmo comando com o SHA anterior. Passo a passo e troubleshooting: [report 18](docs/aws/report_18_deploy_proto2.md). O deploy da sprint 1 (`deploy.sh` na `proto1-app`) foi aposentado no cutover (#87) e está registrado no [report 07](docs/aws/report_07_deploy.md).
+O [`18_deploy.sh`](infra/scripts/18_deploy.sh) confere as imagens e as migrações, grava o SHA em `/proto2/prod/IMAGE_TAG` e troca as instâncias dos dois grupos por *instance refresh*, sem tirar o site do ar. Rollback é o mesmo comando com o SHA anterior. Para saber qual versão está no ar: `aws ssm get-parameter --name /proto2/prod/IMAGE_TAG --query Parameter.Value --output text`. Passo a passo e troubleshooting: [report 18](docs/aws/report_18_deploy_proto2.md).
+
+Fora do horário de uso, ações agendadas deixam o app em 0 instância de madrugada e os workers em 0 quando a fila está vazia (ADR-032); o RDS é parado quando não há uso ([§13](docs/ARQUITETURA.md#13-custos-e-cuidados-com-a-conta)).
 
 ## Reports da AWS
 
-Cada recurso tem um report com objetivo, decisões, passo a passo, script equivalente, verificação, custos, problemas encontrados e como desfazer ([template](docs/aws/TEMPLATE_report.md)). Nenhum report ou print contém senhas, chaves ou valores do Parameter Store.
+Cada recurso tem um report com objetivo, decisões, passo a passo, script equivalente, verificação, custos, problemas encontrados e como desfazer ([template](docs/aws/TEMPLATE_report.md)). Nenhum report ou print contém senhas, chaves ou valores secretos do Parameter Store.
+
+**Sprint 2 (SGM):**
+
+| Report | Tema | Script | Issue | Responsável |
+|---|---|---|---|---|
+| [09](docs/aws/report_09_plano_custos_sprint2.md) | Plano gratuito, créditos e orçamento da sprint 2 | — (console) | #63 | José Victor |
+| [10](docs/aws/report_10_s3_media.md) | Bucket de mídia (privado, CORS e lifecycle) | [`10_s3_media.sh`](infra/scripts/10_s3_media.sh) | #79 | Pedro Emanuel |
+| [11](docs/aws/report_11_sqs.md) | Fila SQS de processamento e DLQ | [`11_sqs.sh`](infra/scripts/11_sqs.sh) | #80 | Gabriel Lopes |
+| [12](docs/aws/report_12_iam_ssm.md) | Roles do app e do worker e parâmetros `/proto2` | [`12_iam_ssm.sh`](infra/scripts/12_iam_ssm.sh) | #81 | Pedro Emanuel |
+| [13](docs/aws/report_13_security_groups_proto2.md) | Security groups da sprint 2 e acesso ao RDS | [`13_security_groups.sh`](infra/scripts/13_security_groups.sh) | #82 | Thalys Yago |
+| [14](docs/aws/report_14_alb.md) | Application Load Balancer, target group e listener com header secreto | [`14_alb.sh`](infra/scripts/14_alb.sh) | #83 | Thalys Yago |
+| [15](docs/aws/report_15_cloudfront.md) | CloudFront com HTTPS (PoC e versão final) | [`15_cloudfront.sh`](infra/scripts/15_cloudfront.sh) | #84 | Gabriel Lopes |
+| [16](docs/aws/report_16_asg_app.md) | Launch template e Auto Scaling da aplicação (CPU e RAM) | [`16_asg_app.sh`](infra/scripts/16_asg_app.sh) | #85 | Jailson Zarur |
+| [17](docs/aws/report_17_asg_worker.md) | Auto Scaling dos workers pela fila | [`17_asg_worker.sh`](infra/scripts/17_asg_worker.sh) | #86 | José Victor |
+| [18](docs/aws/report_18_deploy_proto2.md) | Deploy por instance refresh e cutover da proto1 | [`18_deploy.sh`](infra/scripts/18_deploy.sh) | #87 | Jailson Zarur |
+| 08 | Teardown e custos (proto1 + proto2) | — | #26 | Gabriel Lopes (depois da avaliação) |
+
+**Sprint 1:**
 
 | Report | Tema | Script | Issue | Responsável |
 |---|---|---|---|---|
@@ -186,32 +202,44 @@ Cada recurso tem um report com objetivo, decisões, passo a passo, script equiva
 | [04](docs/aws/report_04_rds.md) | RDS PostgreSQL | [`04_rds.sh`](infra/scripts/04_rds.sh) | #20 | José Victor |
 | [05](docs/aws/report_05_ssm_parameters.md) | Segredos no Parameter Store | [`05_ssm_parameters.sh`](infra/scripts/05_ssm_parameters.sh) | #21 | Pedro Emanuel |
 | [06](docs/aws/report_06_ec2_elastic_ip.md) | EC2, Elastic IP e Session Manager | [`06_ec2.sh`](infra/scripts/06_ec2.sh) | #22 | Jailson Zarur |
-| [07](docs/aws/report_07_deploy.md) | Deploy em produção, HTTPS e atualização | `deploy.sh` (removido no cutover, #87) | #23 | Jailson Zarur |
-| 08 | Teardown e custos | — | #26 | Gabriel Lopes (em andamento) |
+| [07](docs/aws/report_07_deploy.md) | Deploy em produção, HTTPS e atualização (aposentado no cutover) | `deploy.sh` (removido no cutover, #87) | #23 | Jailson Zarur |
 
-A validação do fluxo completo em produção (cadastro, foto, perfil, senha, logout) está no [checklist de validação](docs/checklist_validacao.md) (#24, Pedro Emanuel).
+A validação do fluxo da sprint 1 em produção está no [checklist de validação](docs/checklist_validacao.md) (#24); a da sprint 2, no documento de testes da #89.
 
 ## Documentação
 
 | Documento | Conteúdo |
 |---|---|
-| [ARQUITETURA.md](docs/ARQUITETURA.md) | Fonte da verdade: requisitos, diagramas, camadas, endpoints, modelo de dados, AWS, deploy, segurança, custos e as decisões (ADRs) |
-| [REQUISITOS.md](docs/REQUISITOS.md) | Requisitos da sprint 2 (SGM): funcionais, regras de negócio, não funcionais mensuráveis e rastreabilidade |
+| [ARQUITETURA.md](docs/ARQUITETURA.md) | Fonte da verdade: requisitos, diagramas, camadas, endpoints, modelo de dados, fila e worker, AWS, deploy, segurança, custos e as decisões (ADR-001 a ADR-037) |
+| [REQUISITOS.md](docs/REQUISITOS.md) | Requisitos do SGM: funcionais, propriedades dos objetos, regras de negócio, não funcionais mensuráveis e rastreabilidade |
 | [Decisão de autenticação](docs/DECISAO_AUTENTICACAO.md) | JWT em cookie `HttpOnly` com proteção CSRF (ADR-010) |
-| [backend/README.md](backend/README.md) | Como rodar e testar a API, fixtures, camadas, migrações e variáveis |
-| [frontend/README.md](frontend/README.md) | Como rodar e testar o frontend, rotas, sessão, formulários e tema |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Fluxo de git, commits, TDD e checklist do PR |
-| [Swagger](https://52-15-241-143.sslip.io/api/docs) | Documentação interativa da API (em produção; localmente em `/api/docs`) |
-| [Issues](https://github.com/vickminari/aws-prototype/issues) | Tarefas, responsáveis e critérios de aceite |
+| [backend/README.md](backend/README.md) | Como rodar e testar a API e o worker, fila local, camadas, migrações e variáveis |
+| [frontend/README.md](frontend/README.md) | Como rodar e testar o frontend, rotas, sessão, upload e tema |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Fluxo de git (`dev` e `main`), commits, TDD, tags da AWS e checklist do PR |
+| [Apresentação da sprint 1](docs/apresentacao/roteiro.md) | Roteiro e tabela de contribuições da sprint 1 (#27); o da sprint 2 é a #91 |
+| [Swagger](https://d650hdzjflpz8.cloudfront.net/api/docs) | Documentação interativa da API (em produção; localmente em `/api/docs`) |
+| [Issues](https://github.com/vickminari/aws-prototype/issues) e [milestones](https://github.com/vickminari/aws-prototype/milestones) | Tarefas, responsáveis, dependências e critérios de aceite |
 
 ## Equipe e responsabilidades
 
+**Sprint 2 (SGM, issues #62 a #91 e #26):**
+
 | Membro | Responsabilidades | Issues | GitHub |
 |---|---|---|---|
-| José Victor | Setup do repositório e governança, tech lead do backend (esqueleto, banco), conta AWS e equipe, RDS, README e diagramas, apresentação | #1, #2, #3, #5, #20, #25, #27 | [@vickminari](https://github.com/vickminari) |
-| Gabriel Lopes | Autenticação (hash, JWT, registro, login, logout, cookie e CSRF), VPC e rede, teardown | #7, #8, #9, #17, #26 | [@G4brielLB](https://github.com/G4brielLB) |
-| Pedro Emanuel | Perfil, troca de senha e upload de imagem, S3 e role da EC2, Parameter Store, validação em produção | #10, #11, #19, #21, #24 | [@PedroEmanuelMoreiraCarvalho](https://github.com/PedroEmanuelMoreiraCarvalho) |
-| Thalys Yago | Frontend base, camada de API e sessão, login, cadastro e perfil, security groups, modo escuro e transições | #4, #12, #13, #15, #18, #37, #53 | [@ThalysYago](https://github.com/ThalysYago) |
-| Jailson Zarur | CI, dashboard e logout, alteração de senha, EC2 e Elastic IP, deploy e HTTPS | #6, #14, #16, #22, #23 | [@jailsonzarur](https://github.com/jailsonzarur) |
+| José Victor | Planejamento, requisitos e ARQUITETURA v2, custos (report 09), modelo de dados e contratos, processamento de vídeo e áudio, Auto Scaling dos workers, smoke test das imagens, README e apresentação | #62, #63, #64, #73, #74, #86, #107, #90, #91 | [@vickminari](https://github.com/vickminari) |
+| Gabriel Lopes | Listagem, pesquisa, edição e exclusão, fila de processamento, worker, SQS, CloudFront, teardown | #70, #71, #72, #80, #84, #26 | [@G4brielLB](https://github.com/G4brielLB) |
+| Pedro Emanuel | Storage v2 com POST pré-assinado, processamento de imagens, upload com cota, bucket de mídia, roles e parâmetros `/proto2`, documento de testes e validação em produção | #67, #68, #69, #79, #81, #89 | [@PedroEmanuelMoreiraCarvalho](https://github.com/PedroEmanuelMoreiraCarvalho) |
+| Thalys Yago | Página Meu Drive, visualização do arquivo, security groups da sprint 2, ALB, teste de carga | #75, #77, #82, #83, #88 | [@ThalysYago](https://github.com/ThalysYago) |
+| Jailson Zarur | Imagens no GHCR, camada de mídia e layout do Drive, tela de upload, player de vídeo, Auto Scaling do app, deploy por instance refresh e cutover | #65, #66, #76, #78, #85, #87 | [@jailsonzarur](https://github.com/jailsonzarur) |
 
-Cada issue foi feita numa branch própria e entrou na `main` por PR revisado, com merge commit (sem squash), para preservar a autoria e a sequência dos commits. A tabela de contribuições detalhada fica no [roteiro da apresentação](docs/apresentacao/roteiro.md#tabela-de-contribuições) (#27).
+**Sprint 1 (autenticação e perfil, issues #1 a #53):**
+
+| Membro | Responsabilidades | Issues |
+|---|---|---|
+| José Victor | Setup do repositório e governança, esqueleto do backend e banco, conta AWS e equipe, RDS, README e diagramas, apresentação | #1, #2, #3, #5, #20, #25, #27 |
+| Gabriel Lopes | Autenticação (hash, JWT, registro, login, logout, cookie e CSRF), VPC e rede | #7, #8, #9, #17 |
+| Pedro Emanuel | Perfil, troca de senha e upload de imagem, S3 e role da EC2, Parameter Store, validação em produção | #10, #11, #19, #21, #24 |
+| Thalys Yago | Frontend base, camada de API e sessão, login, cadastro e perfil, security groups, modo escuro e transições | #4, #12, #13, #15, #18, #37, #53 |
+| Jailson Zarur | CI, dashboard e logout, alteração de senha, EC2 e Elastic IP, deploy e HTTPS | #6, #14, #16, #22, #23 |
+
+Cada issue foi feita numa branch própria e entrou na `dev` por PR revisado, com merge commit (sem squash), para preservar a autoria e a sequência dos commits; a `main` só recebe PRs `dev → main` com 2 aprovações (ADR-031). A tabela de contribuições detalhada de cada sprint fica no roteiro da apresentação (#27 e #91).
