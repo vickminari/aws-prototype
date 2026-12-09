@@ -458,7 +458,7 @@ até a #85. Os headers de segurança e o HSTS de 1 ano vêm da `SecurityHeadersP
 | `/proto2/prod/CSRF_TRUSTED_ORIGINS` e CORS do bucket | ✅ |
 | `curl` em `/api/health/live` com HSTS | ✅ HSTS presente; **503** até existirem instâncias (#85) |
 | DNS do ALB direto barrado | ✅ timeout pelo SG. O 403 de quem passa pelo SG sem o header foi verificado no report 14 (regra temporária para o IP do CloudShell) |
-| Login completo no navegador | ⏳ depende das instâncias do app (#85); verificado no deploy (#87, "fluxo completo pelo domínio da CloudFront"). A PoC já provou cookies e CSRF com a mesma configuração de comportamentos |
+| Login completo no navegador | ✅ 2026-12-08, com as instâncias do app atrás do ALB (#85): cadastro, login, edição do perfil, upload e logout por `https://d650hdzjflpz8.cloudfront.net` (report 16, seção 7.2) |
 
 ## 8. Como conectar / integrar
 
