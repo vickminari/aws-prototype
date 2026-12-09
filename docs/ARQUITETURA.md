@@ -318,7 +318,7 @@ sequenceDiagram
     A->>DB: INSERT media_objects (status pending_upload)
     A-->>B: 201 {file_id, upload: {url, fields}, expires_in}
     B->>S3: POST multipart (fields + arquivo), axios sem cookie e sem CSRF, com progresso
-    S3-->>B: 204 (grava em users/_pending/...; policy confere key, Content-Type e content-length-range)
+    S3-->>B: 204 (grava em users/_pending/..., policy confere key, Content-Type e content-length-range)
     B->>A: POST /api/files/{id}/complete
     A->>S3: HEAD + GET Range bytes=0-63 em users/_pending/...
     A->>A: detecta o tipo real (magic bytes) e ajusta a cota ao tamanho real
@@ -349,7 +349,7 @@ sequenceDiagram
     Q-->>W: {file_id, media_type: video}
     W->>DB: UPDATE status = processing, attempts + 1 WHERE status IN (queued, processing)
     W->>S3: GET original → arquivo temporário
-    W->>W: ffprobe (propriedades); duração > 10 min → failed VIDEO_TOO_LONG
+    W->>W: ffprobe (propriedades), duração > 10 min → failed VIDEO_TOO_LONG
     loop a cada 10 min enquanto processa
         W->>Q: ChangeMessageVisibility (heartbeat)
     end
@@ -375,7 +375,7 @@ sequenceDiagram
     participant E as EC2 nova
 
     D->>G: merge do PR dev → main
-    G->>G: images.yml: smoke test das 3 imagens (#107); o ci.yml roda em paralelo e precisa estar verde
+    G->>G: images.yml: smoke test das 3 imagens (#107), o ci.yml roda em paralelo
     G->>R: push aws-prototype-api, -worker e -web com tag SHA
     D->>C: IMAGE_TAG=<sha> bash infra/scripts/18_deploy.sh
     C->>R: confere as imagens api, web e worker com a tag SHA
@@ -445,13 +445,13 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 ├── docs/
 │   ├── ARQUITETURA.md            # este documento
 │   ├── REQUISITOS.md             # (sprint 2) RF e RNF do SGM, prioridade, critérios de aceite (#62)
-│   ├── TESTES.md                 # (sprint 2) estratégia, rastreabilidade RF→teste, RNFs, resultados (#89)
+│   ├── TESTES.md                 # (sprint 2, pendente) estratégia, rastreabilidade RF→teste, RNFs, resultados (#89)
 │   ├── DECISAO_AUTENTICACAO.md   # contrato do JWT em cookie HttpOnly + CSRF (ADR-010)
 │   ├── checklist_validacao.md    # testes manuais em produção (#24; ampliado na #89)
 │   ├── aws/
 │   │   ├── TEMPLATE_report.md
 │   │   ├── report_00 … report_07 # sprint 1 (conta, VPC, SGs, S3/role, RDS, SSM, EC2, deploy)
-│   │   ├── report_08_teardown.md # teardown dos dois protótipos (#26, reescopada)
+│   │   ├── report_08_teardown.md # (pendente) teardown dos dois protótipos (#26, reescopada)
 │   │   ├── report_09_plano_custos_sprint2.md   # (sprint 2) #63
 │   │   ├── report_10_s3_media.md               # (sprint 2) #79
 │   │   ├── report_11_sqs.md                    # (sprint 2) #80
@@ -473,6 +473,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   │   ├── security.py       # hash de senha e JWT (funções puras)
 │   │   │   ├── csrf.py           # tokens CSRF assinados (HMAC), sem camada HTTP
 │   │   │   ├── origins.py        # normalização de origens (CSRF e CORS)
+│   │   │   ├── text.py           # (sprint 2) normalização sem acento para a busca (#70)
 │   │   │   └── exceptions.py     # exceções de domínio (novas na sprint 2)
 │   │   ├── models/               # MODEL: entidades SQLAlchemy
 │   │   │   ├── user.py           # + storage_used_bytes (sprint 2)
@@ -483,7 +484,9 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   │   └── file.py           # (sprint 2) UploadInit, UploadTicket, FileSummary, FileDetail, FilePage, ...
 │   │   ├── services/             # SERVICE: regras de negócio
 │   │   │   ├── auth_service.py, user_service.py, health_service.py
-│   │   │   ├── file_service.py   # (sprint 2) listar, pesquisar, detalhar, editar, excluir, uso da cota
+│   │   │   ├── file_service.py   # (sprint 2) listar, pesquisar, detalhar, editar, excluir
+│   │   │   ├── quota_service.py  # (sprint 2) reserva atômica, devolução e uso da cota (#64/#69)
+│   │   │   ├── processing_service.py # (sprint 2) job do worker: reservar, processar vídeo/áudio, gravar (#72)
 │   │   │   ├── upload_service.py # (sprint 2) iniciar, concluir, reservar cota, uploads abandonados
 │   │   │   ├── media_types.py    # (sprint 2) tipos aceitos e detecção por magic bytes (filetype + SVG)
 │   │   │   ├── processing/       # (sprint 2) funções puras: caminho → dados extraídos + arquivos gerados
@@ -492,10 +495,11 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   │   │   ├── audio.py      # propriedades do áudio, capa embutida
 │   │   │   │   └── ffmpeg.py     # chamadas a ffmpeg/ffprobe (subprocess, timeout)
 │   │   │   ├── queue/            # (sprint 2) QueueService: base.py, sqs.py, memory.py, __init__.py (fábrica)
-│   │   │   └── storage/          # (sprint 2: v2) base.py, local.py, s3.py: POST pré-assinado, HEAD, range, ...
+│   │   │   └── storage/          # (sprint 2: v2) base.py, local.py, s3.py, keys.py: POST pré-assinado, HEAD, cópia, range, ...
 │   │   ├── controllers/          # CONTROLLER: routers FastAPI (finos)
 │   │   │   ├── auth_controller.py, user_controller.py, health_controller.py
 │   │   │   ├── file_controller.py # (sprint 2) rotas /api/files
+│   │   │   ├── local_storage_controller.py # (sprint 2) dev: _local-upload e /api/media (só storage local)
 │   │   │   ├── auth_cookies.py, auth_session.py, csrf_http.py
 │   │   ├── worker/               # (sprint 2) ponto de entrada do worker: python -m app.worker
 │   │   │   ├── __main__.py       # lê config, instala o tratamento de SIGTERM, chama o runner
@@ -504,8 +508,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   ├── alembic/                  # migrações (env.py com advisory lock no PostgreSQL, sprint 2)
 │   ├── tests/
 │   │   ├── conftest.py
-│   │   ├── fixtures/             # (sprint 2) amostras pequenas: imagem com EXIF, SVG, áudio, vídeo gerado
-│   │   ├── load/                 # (sprint 2) locustfile.py do teste de carga (#88)
+│   │   ├── load/                 # (sprint 2, pendente) locustfile.py do teste de carga (#88)
 │   │   ├── unit/
 │   │   └── integration/
 │   ├── Dockerfile                # (sprint 2) multi-target: api e worker (= api + ffmpeg)
@@ -536,7 +539,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   ├── 16_asg_app.sh         # (sprint 2) #85
 │   │   ├── 17_asg_worker.sh      # (sprint 2) #86
 │   │   ├── 18_deploy.sh          # (sprint 2) #87: grava IMAGE_TAG e dispara o instance refresh
-│   │   └── 99_teardown.sh        # (sprint 2) #26: lista e apaga por tag, com dry-run
+│   │   └── 99_teardown.sh        # (sprint 2, pendente) #26: lista e apaga por tag, com dry-run
 │   ├── ec2/
 │   │   ├── user-data.sh          # bootstrap da proto1-app (sprint 1)
 │   │   ├── user-data-app.sh      # (sprint 2) bootstrap das instâncias do ASG do app
@@ -551,11 +554,13 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │       ├── ec2-trust-policy.json # quem pode assumir as roles (ec2.amazonaws.com), usado pelas três roles
 │       ├── ec2-app-policy.json   # role da sprint 1
 │       ├── app-role-policy.json  # (sprint 2) proto2-app-role
+│       ├── media-bucket-lifecycle.json # (sprint 2) #79: expira users/_pending/ e multipart incompleto
 │       └── worker-role-policy.json # (sprint 2) proto2-worker-role
 ├── docker-compose.yml            # dev local: db, api, elasticmq e worker (sprint 2)
 ├── docker-compose.app.yml        # (sprint 2) produção nas instâncias do app: api + web, imagens do GHCR
 ├── docker-compose.worker.yml     # (sprint 2) produção nas instâncias de worker
 ├── .github/
+│   ├── scripts/smoke-test.sh     # (sprint 2) smoke test das imagens (#107)
 │   ├── workflows/
 │   │   ├── ci.yml                # lint, testes e build (ffmpeg instalado no job do backend na sprint 2)
 │   │   └── images.yml            # (sprint 2) build e push no GHCR por SHA (#65)
@@ -589,7 +594,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 | SVG (sprint 2) | `defusedxml` (leitura segura do XML: bloqueia entidades externas e expansão exponencial) |
 | Tipo real do arquivo (sprint 2) | `filetype` (magic bytes, puro Python, sem `libmagic`) + checagem própria de SVG |
 | Vídeo e áudio (sprint 2) | FFmpeg e ffprobe, chamados por `subprocess` com lista de argumentos e timeout; instalados **só** na imagem do worker |
-| Testes | `pytest`, `pytest-cov`, `httpx2`, `moto[s3,sqs]` |
+| Testes | `pytest`, `pytest-cov`, `httpx2`, `moto[server,s3,sqs]` |
 | Qualidade | `ruff` (lint + format) |
 | Gerenciador | `uv` (com `pyproject.toml` e `uv.lock`; o CI usa `uv sync --locked`) |
 
@@ -629,6 +634,8 @@ A API não renderiza HTML; por isso a **View** do backend é a camada de **schem
 | `QuotaExceededError` | `QUOTA_EXCEEDED` | 413 |
 | `FileTooLargeError` (acima de `MAX_UPLOAD_BYTES`) | `FILE_TOO_LARGE` | 422 |
 | `UnsupportedFileError` (tipo declarado não aceito ou magic bytes diferentes) | `UNSUPPORTED_FILE` | 422 |
+| `InvalidMediaError` (conteúdo ilegível: imagem no `complete`; vídeo/áudio no worker, sem retentativa) | `INVALID_MEDIA` | 422 |
+| `InvalidFileGenreError` (gênero enviado para imagem no `PATCH`) | `INVALID_FILE_GENRE` | 422 |
 | `UploadNotPendingError` (`complete` de arquivo que não está `pending_upload`) | `UPLOAD_NOT_PENDING` | 409 |
 | `UploadMissingError` (`complete` sem o objeto no S3) | `UPLOAD_MISSING` | 409 |
 | `VideoTooLongError` (worker: vídeo acima de `VIDEO_MAX_DURATION_SECONDS`, sem retentativa) | `VIDEO_TOO_LONG` | 422 |
@@ -656,7 +663,7 @@ def change_password(db: Session, user: User, current: str, new: str) -> None:
     db.commit()
 ```
 
-No upload (#69), o controller de `POST /api/files/uploads` delega para `upload_service.init_upload(db, storage, current_user, payload, settings)` e devolve `UploadTicket` com 201. O `complete_upload` confere dono, estado, tamanho e assinatura; imagens ficam `ready` na resposta, enquanto áudio e vídeo ficam `queued` e são publicados na fila em memória.
+No upload (#69), o controller de `POST /api/files/uploads` delega para `upload_service.init_upload(db, storage, current_user, payload, settings)` e devolve `UploadTicket` com 201. O `complete_upload` confere dono, estado, tamanho e assinatura; imagens ficam `ready` na resposta, enquanto áudio e vídeo ficam `queued` e são publicados na fila (`QueueService`, seção 5.10).
 
 ### 5.4 Modelo de dados
 
@@ -713,7 +720,7 @@ erDiagram
 | `mime_type` | `String(100)` | tipo MIME confirmado pelos magic bytes |
 | `size_bytes` | `BigInteger` | tamanho declarado na iniciação; ajustado ao tamanho real no `complete` |
 | `storage_key` | `String(512)` | chave do original no S3, única |
-| `thumbnail_key` | `String(512)` | opcional; miniatura (no SVG, a própria chave do original) |
+| `thumbnail_key` | `String(512)` | opcional; miniatura (no SVG, cópia do próprio arquivo em `thumb.svg`) |
 | `status` | `String(20)` | `pending_upload` → `queued` → `processing` → `ready` \| `failed` (CHECK); imagem vai de `pending_upload` direto para `ready` ou `failed` |
 | `error_code` | `String(50)` | opcional: `VIDEO_TOO_LONG`, `INVALID_MEDIA`, `PROCESSING_ERROR` |
 | `attempts` | `Integer` | default 0; incrementado a cada tentativa do worker |
@@ -812,7 +819,8 @@ Toda escrita (`POST`, `PUT`, `PATCH`, `DELETE`), inclusive cadastro e login, exi
 | GET | `/api/files/{id}` | sim | — | `FileDetail` | 200, 401, 404 |
 | PATCH | `/api/files/{id}` | sim | `FileUpdate` (parcial) | `FileDetail` | 200, 401, 403, 404, 422 |
 | DELETE | `/api/files/{id}` | sim | — | — | 204, 401, 403, 404 |
-| POST | `/api/files/_local-upload` | não (token assinado no formulário) | multipart: `fields` do ticket + `file` | — (só com `STORAGE_BACKEND=local`) | 204, 403, 413 |
+| POST | `/api/files/_local-upload` | não (token assinado no formulário) | multipart: `fields` do ticket + `file` | — (só com `STORAGE_BACKEND=local`) | 204, 403, 404, 413, 422 |
+| GET, HEAD | `/api/media/{key}` | sim | — | o arquivo local (só com `STORAGE_BACKEND=local`, faz o papel das URLs pré-assinadas em dev) | 200, 401, 404 |
 
 **Parâmetros de `GET /api/files`:** `type` (`image` \| `audio` \| `video`; omitido = todos), `q` (até 100 caracteres; procurado no `search_text`, sem acento e sem diferenciar maiúsculas), `tag` (nome exato), `sort` (`recent` padrão, `name`, `size`), `page` (≥ 1, padrão 1), `page_size` (1 a 50, padrão 24). Arquivos `pending_upload` não aparecem.
 
@@ -834,8 +842,8 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 
 - **Hash:** `pwdlib` com Argon2id (`PasswordHash.recommended()`). Funções `hash_password` e `verify_password` em `core/security.py`.
 - **JWT:** HS256, segredo `JWT_SECRET` (mín. 32 caracteres aleatórios, vindo do Parameter Store). Claims: `sub`, `jti`, `iat`, `exp` (`JWT_EXPIRE_MINUTES`, padrão 60). Sem refresh token.
-- **Transporte:** cookie `HttpOnly`, `SameSite=Lax`, `Path=/`, sem `Domain`. Em produção, `__Host-access_token` com `Secure` (só HTTPS); em dev HTTP local, `access_token` sem `Secure`. Na sprint 2 o cookie fica vinculado ao host `<dist>.cloudfront.net` (ADR-020).
-- **CSRF:** double-submit assinado (HMAC-SHA256, segredo `CSRF_SECRET`), vinculado à pré-sessão ou ao `jti`. `require_csrf` é dependência global: valida `Origin` (ou `Referer`) contra `CSRF_TRUSTED_ORIGINS` e o header `X-CSRF-Token`. Na sprint 2, `CSRF_TRUSTED_ORIGINS=https://<dist>.cloudfront.net`; a CloudFront encaminha `Cookie`, `Origin` e `X-CSRF-Token` à origem (política `AllViewerExceptHostHeader`, seção 8.16). A rota `/api/files/_local-upload` (só dev) fica fora do `require_csrf`.
+- **Transporte:** cookie `HttpOnly`, `SameSite=Lax`, `Path=/`, sem `Domain`. Em produção, `__Host-access_token` com `Secure` (só HTTPS); em dev HTTP local, `access_token` sem `Secure`. Na sprint 2 o cookie fica vinculado ao host `d650hdzjflpz8.cloudfront.net` (ADR-020).
+- **CSRF:** double-submit assinado (HMAC-SHA256, segredo `CSRF_SECRET`), vinculado à pré-sessão ou ao `jti`. `require_csrf` é dependência global: valida `Origin` (ou `Referer`) contra `CSRF_TRUSTED_ORIGINS` e o header `X-CSRF-Token`. Na sprint 2, `CSRF_TRUSTED_ORIGINS=https://d650hdzjflpz8.cloudfront.net`; a CloudFront encaminha `Cookie`, `Origin` e `X-CSRF-Token` à origem (política `AllViewerExceptHostHeader`, seção 8.16). A rota `/api/files/_local-upload` (só dev) fica fora do `require_csrf`.
 - **`get_current_user`:** lê o cookie, decodifica o JWT, rejeita token expirado, revogado ou de usuário inexistente/inativo → 401.
 - **Logout:** insere o `jti` em `revoked_tokens` e remove os cookies. Como a tabela está no RDS, a revogação vale em todas as instâncias do ASG.
 - **Autorização dos arquivos (#70):** as rotas de arquivos filtram por `owner_id = current_user.id`. Um `file_id` de outro usuário responde **404 `NOT_FOUND`**, igual a um inexistente, para não revelar que ele existe (ADR-029). As URLs pré-assinadas são geradas só depois dessa checagem.
@@ -852,6 +860,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 | `head(key) -> ObjectInfo \| None` | Tamanho e tipo do objeto; `None` se não existir |
 | `read_range(key, start, end) -> bytes` | Leitura parcial (magic bytes: bytes 0–63) |
 | `download_to(key, path)` / `upload_file(key, path, content_type)` | Usados no processamento (imagem no `complete`, vídeo e áudio no worker) |
+| `copy(source_key, destination_key)` | No `complete`: copia o objeto de `users/_pending/` para a chave definitiva |
 | `upload_fileobj(key, fileobj, content_type)` | Avatar |
 | `delete(key)` / `delete_many(keys)` | Exclusão de um arquivo e de todos os derivados |
 | `get_url(key, *, download_name=None, expires_in=3600)` | GET pré-assinado: `inline` para visualizar, `attachment; filename=...` quando há `download_name`. SVG sempre como `attachment` no "baixar" |
@@ -860,6 +869,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 
 | Objeto | Chave |
 |---|---|
+| Upload em andamento | `users/_pending/{uid}/{images\|audios\|videos}/{file_id}/original.{ext}` (copiado para a chave definitiva no `complete` e apagado; expira em 1 dia pelo lifecycle) |
 | Original | `users/{uid}/{images\|audios\|videos}/{file_id}/original.{ext}` |
 | Miniatura de imagem | `users/{uid}/images/{file_id}/thumb.webp` (WebP preserva a transparência de PNG/GIF) |
 | Miniatura de vídeo (e capa de áudio, se houver) | `users/{uid}/{videos\|audios}/{file_id}/thumb.jpg` |
@@ -880,7 +890,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 | `JWT_SECRET` | `troque-me-...` | SSM SecureString; em `prod` a API recusa o padrão de dev ou menos de 32 caracteres |
 | `JWT_EXPIRE_MINUTES` | `60` | `60` |
 | `CSRF_SECRET` | omitido (padrão local) | SSM SecureString; ≥ 32 caracteres e diferente do `JWT_SECRET` |
-| `CSRF_TRUSTED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | sprint 1: `https://52-15-241-143.sslip.io`; sprint 2: `https://<dist>.cloudfront.net` |
+| `CSRF_TRUSTED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | sprint 1: `https://52-15-241-143.sslip.io`; sprint 2: `https://d650hdzjflpz8.cloudfront.net` |
 | `CSRF_EXPIRE_MINUTES` | `60` | `60` |
 | `STORAGE_BACKEND` | `local` | `s3` |
 | `S3_BUCKET` | — | sprint 1: `proto1-avatars-grupob31641132`; sprint 2: `proto2-media-grupob31641132` |
@@ -898,7 +908,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 | `RUN_MIGRATIONS` | `1` | `1` no app, `0` no worker |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `3` / `2` | `3` / `2` (o `db.t4g.micro` aceita ~80 conexões) |
 | `VIDEO_MAX_DURATION_SECONDS` | `600` | `600` |
-| `IMAGE_TAG` | — | SHA do commit; lido só pelos compose de produção para escolher a imagem do GHCR **(planejado, #87)** |
+| `IMAGE_TAG` | — | SHA do commit; lido só pelos compose de produção para escolher a imagem do GHCR (#87) |
 
 `.env` **nunca** é commitado; `.env.example` sim. Na sprint 2 o `.env` das instâncias é gerado pelo `infra/ec2/load-env.sh` a partir de `/proto2/prod/` (`PARAM_PATH`, seção 8.14), no boot de cada instância.
 
@@ -945,7 +955,7 @@ Implementações: `SqsQueueService` (boto3; usa `AWS_ENDPOINT_URL` para falar co
 
 **Dev local:** o `docker-compose.yml` tem o `elasticmq` (`softwaremill/elasticmq-native:1.7.1`, porta 9324; a `proto2-media-jobs` e a DLQ, com os atributos da seção 8.12, declaradas em `infra/dev/elasticmq.conf`), o serviço `worker` (target `worker`, `RUN_MIGRATIONS=0`, `stop_grace_period: 30s`, sem hot reload) e um volume `media` compartilhado entre `api` e `worker` (storage local). A `api` e o `worker` recebem a configuração da fila e credenciais fictícias pelo próprio compose. A imagem `-native` não tem interface web; como inspecionar as filas está no `backend/README.md`.
 
-### 5.11 Processamento de mídia por tipo (planejado, #68, #73 e #74)
+### 5.11 Processamento de mídia por tipo (#68, #73 e #74)
 
 **Tipos aceitos** (`services/media_types.py`, conferidos pelos magic bytes com `filetype`; o SVG, que é texto, é reconhecido pelo XML com raiz `<svg>`):
 
@@ -959,13 +969,13 @@ O tipo declarado na iniciação precisa bater com o detectado no `complete`; o M
 
 **Imagem — no `complete`, dentro da API (ADR-024, #68):**
 
-- `Image.MAX_IMAGE_PIXELS = 50_000_000` (proteção contra bomba de descompressão) e `draft()` em JPEG grandes.
+- `Image.MAX_IMAGE_PIXELS = 50_000_000` (proteção contra bomba de descompressão), com o aviso de bomba de descompressão tratado como erro.
 - `ImageOps.exif_transpose` antes de gerar a miniatura (foto de celular não fica deitada).
 - Miniatura de no máximo 320 px no maior lado, em WebP, **sem** EXIF; GIF/WebP animados usam o 1º quadro.
 - Propriedades: dimensões, profundidade de cor (pelo modo), DPI, formato, animação.
 - EXIF: `getexif()` + `get_ifd(0x8769)` (câmera, exposição, abertura, ISO, data) + `get_ifd(0x8825)` (GPS, convertido para decimal). Nenhuma biblioteca extra.
-- **SVG:** lido com `defusedxml`; dimensões por `width`/`height` ou `viewBox`. Não é rasterizado: a miniatura é o próprio arquivo, exibido sempre em `<img>` (onde scripts não executam). Profundidade de cor, DPI e EXIF ficam nulos. No "baixar", o SVG vai como `attachment`.
-- Imagem ilegível → 422 `UNSUPPORTED_FILE`, objeto apagado e cota devolvida.
+- **SVG:** lido com `defusedxml`; dimensões por `width`/`height` ou `viewBox`. Não é rasterizado: a miniatura é uma cópia do arquivo (`thumb.svg`), exibida sempre em `<img>` (onde scripts não executam). Profundidade de cor, DPI e EXIF ficam nulos. No "baixar", o SVG vai como `attachment`.
+- Imagem ilegível → 422 `INVALID_MEDIA`, objeto apagado e cota devolvida.
 
 **Vídeo — no worker (ADR-023, ADR-033; service implementado na #73, `services/processing/video.py`):**
 
@@ -1030,14 +1040,15 @@ Essa sequência de commits fica visível no histórico (por isso o merge **não*
 | Camada | Tipo | Como |
 |---|---|---|
 | `core/security.py`, `core/csrf.py`, `core/origins.py`, `core/config.py` | Unitário | Como na sprint 1 (hash, JWT, CSRF, origens, validações de produção) |
-| `core/text.py` (sprint 2) | Unitário | Normalização sem acento e em minúsculas ("Férias" ≡ "ferias") |
+| `core/text.py` (sprint 2) | Integração (TestClient) | Pela busca de `GET /api/files`: normalização sem acento e em minúsculas ("Férias" ≡ "ferias") |
 | `services/` | Unitário com banco | SQLite em memória; regras de negócio e exceções de domínio |
 | `services/media_types.py` (sprint 2) | Unitário | Um cabeçalho real de cada formato aceito; `.txt` renomeado para `.png` → recusado; SVG com e sem raiz `<svg>` |
 | `services/processing/images.py` (sprint 2) | Unitário | Imagens geradas com Pillow dentro do teste (PNG com transparência, JPEG com EXIF e GPS sintéticos, GIF animado); SVG com entidade externa → recusado; imagem acima do limite de pixels → recusada |
 | `services/processing/video.py` e `audio.py` (sprint 2) | Unitário | Clipes gerados no próprio teste com `ffmpeg -f lavfi -i testsrc` / `sine` (vertical, 480p, sem áudio, AVI; áudio MP3, WAV, OGG e FLAC, mono e estéreo, com e sem capa); conferem regras de versões, sem upscale, compatibilidade, limite de duração e propriedades do áudio. Marcados `@pytest.mark.ffmpeg` e pulados se o FFmpeg não estiver instalado; o CI instala o FFmpeg |
-| `services/storage/s3.py`, `services/queue/sqs.py` (sprint 2) | Unitário | `moto[s3,sqs]`: POST pré-assinado, HEAD, leitura parcial, `delete_many`, URLs; publicar, receber, apagar, estender visibilidade |
-| `upload_service` (sprint 2) | Unitário com banco | 99 MB + 2 MB → `QuotaExceededError`; reserva e devolução; magic bytes diferentes do declarado → `UnsupportedFileError` e cota devolvida; `complete` repetido → `UploadNotPendingError`; objeto ausente → `UploadMissingError`; abandonados liberados |
-| `file_service` (sprint 2) | Unitário com banco | Pesquisa sem acento em nome, descrição e tags; filtro por tipo; combinação tipo + texto; paginação e ordenação; exclusão apaga derivados e devolve a cota |
+| `services/storage/s3.py`, `services/queue/sqs.py` (sprint 2) | Unitário | `moto[server,s3,sqs]`: POST pré-assinado, HEAD, leitura parcial, `delete_many`, URLs; publicar, receber, apagar, estender visibilidade |
+| `quota_service` (sprint 2) | Unitário com banco | Reserva atômica, devolução e uso (`tests/unit/test_quota_service.py`) |
+| `upload_service` (sprint 2) | Integração (TestClient) | 99 MB + 2 MB → `QuotaExceededError`; reserva e devolução; magic bytes diferentes do declarado → `UnsupportedFileError` e cota devolvida; `complete` repetido → `UploadNotPendingError`; objeto ausente → `UploadMissingError`; abandonados liberados |
+| `file_service` (sprint 2) | Integração (TestClient) | Pesquisa sem acento em nome, descrição e tags; filtro por tipo; combinação tipo + texto; paginação e ordenação; exclusão apaga derivados e devolve a cota |
 | `worker/runner.py` + `processing_service` (sprint 2) | Unitário | Com `InMemoryQueueService` (relógio controlado), `LocalStorageService` em pasta temporária e processadores falsos: sucesso apaga a mensagem; erro transitório não apaga; 3º recebimento → `failed`; `VIDEO_TOO_LONG` não volta à fila; job repetido não duplica versões; heartbeat; `SIGTERM` real devolve a mensagem. `test_worker_ffmpeg.py` repete de ponta a ponta com FFmpeg de verdade (marcador `ffmpeg`), inclusive o `SIGTERM` no meio da transcodificação |
 | `controllers/` | Integração | `TestClient` + override de `get_db`, `get_storage` e `get_queue`; status HTTP, formato da resposta, autenticação, cookies e CSRF |
 | Isolamento entre usuários (sprint 2) | Integração | Usuário B tenta `GET`, `PATCH`, `DELETE` e `complete` de um arquivo do usuário A → **404**; a listagem de B nunca mostra itens de A (RNF-07) |
@@ -1049,7 +1060,7 @@ O fluxo completo em produção é validado manualmente na #89 (`docs/checklist_v
 ### 6.3 Infraestrutura de testes
 
 - `tests/conftest.py` com as fixtures da sprint 1: `engine` (SQLite em memória com `StaticPool`, recriado a cada teste, ADR-009), `db_session`, `app`, `client`, `csrf_client`, `user_factory`, `logged_user`/`logged_client` e `auth_user`.
-- Fixtures novas: `media_factory` (#64, cria `MediaObject` com metadados); planejadas: `local_storage` (em `tmp_path`, #67), `memory_queue` (#71) e `other_user` (para os testes de isolamento). Nenhuma mídia grande é commitada: as amostras são geradas pelos próprios testes.
+- Fixtures novas: `media_factory` (#64, cria `MediaObject` com metadados); storage local em `tmp_path`, fila em memória e segundo usuário são fixtures locais de cada arquivo de teste (`storage`, `queue`, `make_worker`...), e `tests/integration/conftest.py` concentra as de sessão. Nenhuma mídia grande é commitada: as amostras são geradas pelos próprios testes.
 - Nomes: `test_<acao>_<cenario>_<resultado esperado>`, ex.: `test_start_upload_over_quota_returns_413`.
 - Cobertura mínima: **70%** no backend (`pytest --cov=app --cov-fail-under=70`), mantida na sprint 2.
 - CI (`.github/workflows/ci.yml`): **Backend** (`ruff check`, `ruff format --check`, `pytest` com cobertura; FFmpeg instalado por `apt` a partir da #73) e **Frontend** (ESLint, Prettier, Vitest, `tsc` + build). PR com CI vermelho não é mergeado. O `images.yml` também roda nos PRs: constrói as três imagens e faz o smoke test delas, sem publicar (seção 9.1, #107).
@@ -1088,7 +1099,7 @@ Nenhuma dependência nova é obrigatória na sprint 2: ícones em SVG inline, pl
 
 ### 7.2 Estrutura
 
-Itens marcados com **(sprint 2)** são planejados; os nomes podem ser ajustados no PR da issue, mantendo a separação por pasta.
+Itens marcados com **(sprint 2)** foram criados na sprint 2.
 
 ```
 frontend/src/
@@ -1193,7 +1204,7 @@ Continua proibido usar `dangerouslySetInnerHTML`. O único dado em `localStorage
 
 ### 7.7 Testes do frontend
 
-Os 10 arquivos da sprint 1 continuam no CI (`ProtectedRoute`, `LoginPage`, `RegisterPage`, `router`, `DashboardLayout`, `ProfilePage`, `ChangePasswordPage`, `ThemeToggle`, `formatDate` e a página inicial, que dá lugar ao `DrivePage`). Na sprint 2, com os services mockados por `vi.mock` (planejado):
+Os 10 arquivos da sprint 1 continuam no CI (`ProtectedRoute`, `LoginPage`, `RegisterPage`, `router`, `DashboardLayout`, `ProfilePage`, `ChangePasswordPage`, `ThemeToggle`, `formatDate` e a página inicial, que dá lugar ao `DrivePage`). Na sprint 2 (17 arquivos e 107 testes no total, na `dev` em 2026-12-08), com os services mockados por `vi.mock`:
 
 - `DrivePage.test.tsx` (#75): renderiza cards, filtra por tipo pela URL, mostra vazio e erro, faz polling só enquanto há item em processamento.
 - `mediaService.test.ts` (#66): o `uploadToS3` **não** envia `X-CSRF-Token` nem cookies, manda o arquivo por último e informa o progresso.
@@ -1210,7 +1221,7 @@ Os 10 arquivos da sprint 1 continuam no CI (`ProtectedRoute`, `LoginPage`, `Regi
 4. `mediaService.uploadToS3(ticket, file, onProgress)`: **instância axios separada**, criada sem interceptors e com `withCredentials: false`. Monta um `FormData` com todos os `fields` do ticket na ordem recebida e o arquivo por **último** (exigência do POST do S3), e acompanha `onUploadProgress`. Em dev, a mesma função envia para `/api/files/_local-upload`.
 5. `mediaService.completeUpload` → `POST /api/files/{id}/complete` (instância `api`). 200 = pronto (imagem); 202 = em processamento (áudio/vídeo).
 6. O painel "Enviando N itens" (`UploadPanel`, como no Drive) mostra o progresso de cada arquivo e pode ser fechado quando nada mais está em envio. Cada envio concluído chama `notifyFilesChanged()`, e o `useFiles` busca de novo as páginas já carregadas; a barra de cota é atualizada entre os arquivos e ao final.
-7. Erros: 413 `QUOTA_EXCEEDED` (mensagem com o espaço livre), 422 `UNSUPPORTED_FILE`/`FILE_TOO_LARGE`, 403 do S3 (formulário expirado ou tamanho fora do permitido → "tente de novo"; o cliente chama `DELETE /api/files/{id}` para devolver a cota reservada na iniciação).
+7. Erros: 413 `QUOTA_EXCEEDED` (mensagem com o espaço livre), 422 `UNSUPPORTED_FILE`/`FILE_TOO_LARGE`, qualquer falha no envio ao S3 (ex.: 403 por formulário expirado ou tamanho fora do permitido, ou erro de rede) → "tente de novo"; o cliente chama `DELETE /api/files/{id}` para devolver a cota reservada na iniciação).
 
 ### 7.9 Meu Drive, visualização e player (#75, #77 e #78)
 
