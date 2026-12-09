@@ -1072,7 +1072,7 @@ O fluxo completo em produção é validado manualmente na #89 (`docs/checklist_v
 - Cobertura mínima: **70%** no backend (`pytest --cov=app --cov-fail-under=70`), mantida na sprint 2.
 - CI (`.github/workflows/ci.yml`): **Backend** (`ruff check`, `ruff format --check`, `pytest` com cobertura; FFmpeg instalado por `apt` a partir da #73) e **Frontend** (ESLint, Prettier, Vitest, `tsc` + build). PR com CI vermelho não é mergeado. O `images.yml` também roda nos PRs: constrói as três imagens e faz o smoke test delas, sem publicar (seção 9.1, #107).
 
-### 6.4 Teste de carga e RNFs (planejado, #88)
+### 6.4 Teste de carga e RNFs (#88)
 
 - **Ferramenta:** Locust, em `backend/tests/load/locustfile.py` (Python, a mesma linguagem do backend; fora do `pytest`, porque o arquivo não segue o padrão `test_*`).
 - **Cenário:** cada usuário virtual obtém o CSRF, faz login por cookie, lista arquivos (`GET /api/files?page_size=50`), abre detalhes e inicia/conclui uploads pequenos. Os usuários e arquivos de teste são criados antes, por script, para não depender de cliques.
@@ -1080,6 +1080,7 @@ O fluxo completo em produção é validado manualmente na #89 (`docs/checklist_v
 - **Escala:** para o RNF-05, a carga sobe até a CPU média do ASG passar de 80%; se o app não chegar lá, `stress-ng` via SSM Run Command numa instância comprova o gatilho de CPU e RAM. Para o RNF-06, um lote de vídeos curtos é enviado e o CloudWatch mostra o ASG de workers indo de 0 a N e voltando a 0.
 - **Cuidados de custo:** o teste não baixa vídeos (tráfego de saída) e dura poucos minutos por rodada.
 - **Evidências:** relatório HTML do Locust e prints dos gráficos do CloudWatch em `docs/TESTES.md` (#89).
+- **Resultado (09/12/2026):** RNF-01 e RNF-02 atendidos (p95 de 90 ms e 49 ms). A primeira rampa de 300 usuários derrubou o app num ciclo de substituição de instâncias; depois de #132 (ADR-038) e #133 (ADR-039), a mesma rampa rodou sem falhas, com o ASG indo de 1 a 3 instâncias. Detalhes em [TESTES.md](TESTES.md#teste-de-carga-issue-88).
 
 ### 6.5 Validação em produção (#89)
 

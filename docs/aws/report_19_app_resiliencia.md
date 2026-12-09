@@ -10,7 +10,7 @@
 | Como foi feito | Script `infra/scripts/19_app_resiliencia.sh` (seção 4) |
 | Script relacionado | `infra/scripts/19_app_resiliencia.sh` (usa `00_env.sh` e `lib.sh`, com `PROJECT=proto2`) |
 
-> **Resultado:** em 2026-12-09 o `proto2-tg-app` passou a tolerar 75 s sem resposta antes de marcar a instância como doente (antes, 45 s), e o `proto2-asg-app` ganhou a política `proto2-app-req`, que escala por requisições por instância, além das de CPU e memória. Os 2 processos do Uvicorn (`WEB_CONCURRENCY=2`) entram no próximo deploy.
+> **Resultado:** em 2026-12-09 o `proto2-tg-app` passou a tolerar 75 s sem resposta antes de marcar a instância como doente (antes, 45 s), e o `proto2-asg-app` ganhou a política `proto2-app-req`, que escala por requisições por instância, além das de CPU e memória. Os 2 processos do Uvicorn (`WEB_CONCURRENCY=2`) e a correção do deadlock (#129) entraram em produção no deploy da `main` `0003643c` (seção 4.1), com **280 de 280** respostas HTTP 200 durante a troca.
 
 ## 1. Objetivo
 
@@ -112,7 +112,40 @@ Região: us-east-2 · Owner: Victor · ResourceLabel: app/proto2-alb/aa5a51fb302
 +---------+---------+----------------------------+---------------------+
 ```
 
-Os 2 processos da API entram em produção no deploy da `main` (`18_deploy.sh`, report 18).
+### 4.1 Deploy da `main` com a #129 e a #130
+
+Em 2026-12-09, depois do merge do PR #135 (`dev → main`), pelo `18_deploy.sh` (report 18) com `IMAGE_TAG=0003643c7fc0b4b737c98c39a6229be98eb35538`:
+
+```
+==> 3/4 Acompanhando o refresh (até 30 min; ...)
+    13:27:26  proto2-asg-app: Pending None%
+    13:27:28  proto2-asg-worker: Pending None%
+    13:27:45  proto2-asg-app: InProgress 25%
+    13:27:47  proto2-asg-worker: InProgress 25%
+    13:32:42  proto2-asg-app: InProgress 50%
+    13:33:02  proto2-asg-app: InProgress 100%
+    13:33:04  proto2-asg-worker: InProgress 100%
+    13:33:43  proto2-asg-worker: Successful 100%
+    13:34:01  proto2-asg-app: Successful 100%
+    Disponibilidade durante o refresh: 280 de 280 respostas com HTTP 200
+
+==> 4/4 Verificação
+https://d650hdzjflpz8.cloudfront.net/api/health → HTTP 200 {"status":"ok","db":"ok"}
+|  InService |  i-06fdcacfdc14fec8b  |  Healthy |
+==> Pronto. /proto2/prod/IMAGE_TAG = 0003643c7fc0b4b737c98c39a6229be98eb35538
+```
+
+Processos do container `api` na instância nova (Run Command `AWS-RunShellScript` com `docker top`): o Uvicorn pai e **dois processos de trabalho**; o log `/proto2/app` (stream `api/i-06fdcacfdc14fec8b`) mostra `Started server process [9]` e `[10]`.
+
+```
+PID    PPID   COMMAND
+29047  29022  /opt/venv/bin/python /opt/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+29084  29047  /opt/venv/bin/python -B -c from multiprocessing.resource_tracker import main;...
+29085  29047  /opt/venv/bin/python -B -c from multiprocessing.spawn import spawn_main; ...
+29086  29047  /opt/venv/bin/python -B -c from multiprocessing.spawn import spawn_main; ...
+```
+
+`docker exec ... env` → `WEB_CONCURRENCY=2`; imagem `ghcr.io/vickminari/aws-prototype-api:0003643c7fc0b4b737c98c39a6229be98eb35538`.
 
 ## 5. Recursos criados ou modificados
 
@@ -126,8 +159,12 @@ Os 2 processos da API entram em produção no deploy da `main` (`18_deploy.sh`, 
 
 - [x] Testes do script com `aws` falso: `backend/tests/integration/test_app_resiliencia_script.py`.
 - [x] Execução na AWS (seção 4) e instância `healthy` no `proto2-tg-app` logo depois, com `/api/health` → 200 pela CloudFront.
-- [ ] Depois do deploy da `main`: dois processos `uvicorn` na instância (`docker top` pelo Session Manager).
+- [x] Depois do deploy da `main`: dois processos de trabalho do Uvicorn na instância (seção 4.1).
 - [ ] Reteste da rampa da #88: o ASG acrescenta instâncias (`Launching ... in response to ... proto2-app-req`) em vez de trocar a única.
+
+### Problema encontrado: scripts pelo Git Bash no Windows
+
+Os scripts foram feitos para o CloudShell. Pelo Git Bash, o `aws.exe` e o `curl` do Windows não entendem os caminhos do MSYS: `MSYS_NO_PATHCONV=1` protege os nomes da Parameter Store (`/proto2/...`), mas quebra o `curl -o /dev/null` dos scripts (`curl: (23) Failure writing output`), e o `aws.exe` não lê arquivos em `/tmp`. Funcionou com `MSYS2_ARG_CONV_EXCL="/proto2;/api/"` (só esses caminhos ficam sem conversão) e `TMPDIR` num caminho `C:/...`. No CloudShell nada disso é necessário.
 
 ## 7. Custos
 
