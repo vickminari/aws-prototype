@@ -4,13 +4,13 @@
 |---|---|
 | Responsável | Jailson Zarur |
 | Issue | #87 |
-| Data | <!-- PREENCHER: AAAA-MM-DD da execução --> |
+| Data | 2026-12-08 (22:50–23:10 de Brasília; 01:50–02:10 UTC de 09/12) |
 | Projeto (AWS Settings) | `proto-tes` |
 | Região | `us-east-2` (Ohio) |
 | Como foi feito | Script `infra/scripts/18_deploy.sh` e comandos do cutover no CloudShell (seção 4) |
 | Script relacionado | `infra/scripts/18_deploy.sh` (usa `00_env.sh` e `lib.sh`, com `PROJECT=proto2`) |
 
-> **Estado deste report:** o script, a limpeza do Nginx e a remoção do deploy da sprint 1 estão prontos e testados fora da AWS (seção 7.1). A execução no CloudShell, as saídas e os prints entram nos trechos marcados com `PREENCHER`.
+> **Resultado:** em 2026-12-08 a versão da `main` (`832e7eaa`, merge do PR #127 `dev → main`) foi implantada pelo `18_deploy.sh`, com **380 de 380** respostas HTTP 200 no `/api/health` durante o instance refresh. A `proto1-app` foi aposentada: o `proto1-eip` foi liberado e o `proto1-sg-db` só aceita o app e os workers da sprint 2.
 
 ## 1. Objetivo
 
@@ -84,35 +84,71 @@ Também saíram do repositório o `docker-compose.prod.yml` (com o serviço `cer
 
 ## 4. Passo a passo
 
-<!-- PREENCHER depois da execução. Sugestão de prints:
-  report_18_deploy_01_refresh_app.png       (EC2 → Auto Scaling groups → proto2-asg-app → aba Instance refresh: Successful, 100%)
-  report_18_deploy_02_atividades.png        (aba Activity: launch da instância nova e terminate da antiga, pelo refresh)
-  report_18_deploy_03_target_group.png      (Target group proto2-tg-app durante o refresh: as duas instâncias, uma Draining)
-  report_18_deploy_04_aplicacao.png         (navegador na CloudFront depois do deploy, logado)
-  report_18_deploy_05_eip.png               (EC2 → Elastic IPs: proto1-eip não aparece mais)
-  report_18_deploy_06_sg_db.png             (proto1-sg-db, entrada: só proto2-sg-app e proto2-sg-worker)
--->
-
 ### 4.1 Deploy
 
-No CloudShell, com o repositório atualizado (o `18_deploy.sh` nasce nesta issue):
+Executado em 2026-12-08, no CloudShell, com o SHA do merge commit do PR #127 (`dev → main`), depois que o workflow *Images* da `main` publicou as três imagens. O repositório do CloudShell foi atualizado antes (o `18_deploy.sh` nasce nesta issue):
 
 ```bash
 cd ~/aws-prototype && git fetch origin && git switch dev && git pull --ff-only
 export OWNER=Jailson AWS_PAGER=""
 aws ssm get-parameter --name /proto2/prod/IMAGE_TAG --with-decryption --query Parameter.Value --output text
-IMAGE_TAG=<sha completo> bash infra/scripts/18_deploy.sh
+IMAGE_TAG=832e7eaa6d13d38a9bbeed16367388b1f8186b30 bash infra/scripts/18_deploy.sh
 ```
 
 Estimativa para o refresh do app com 1 instância: 8 a 10 min (boot de ~2 min 30 s medido no report 16, warm-up de 300 s e 30 s de *deregistration delay* da antiga). Não feche a aba do CloudShell enquanto ele roda.
 
 ```text
-<!-- PREENCHER: saída completa do 18_deploy.sh -->
+==> 0/4 Conferindo o SHA 832e7eaa6d13d38a9bbeed16367388b1f8186b30
+    Imagens api, web e worker publicadas no GHCR
+    docker-compose.app.yml e docker-compose.worker.yml presentes no commit
+    Em produção: d7145386f3b2a20dc390c7de3e1aea1ff70e5487
+    O SHA novo contém o atual: deploy para a frente
+    proto2-asg-app: 1 instância(s) · proto2-asg-worker: 0 instância(s)
+
+==> 1/4 Gravando /proto2/prod/IMAGE_TAG
+    /proto2/prod/IMAGE_TAG = 832e7eaa6d13d38a9bbeed16367388b1f8186b30
+    Para voltar: IMAGE_TAG=d7145386f3b2a20dc390c7de3e1aea1ff70e5487 bash infra/scripts/18_deploy.sh
+
+==> 2/4 Disparando o instance refresh
+    proto2-asg-app: refresh 7448cae4-6295-406e-a9b2-a92badf566d7
+    proto2-asg-worker em 0 instâncias: a próxima já nasce com o SHA novo
+
+==> 3/4 Acompanhando o refresh (até 30 min; disponibilidade em .../infra/.state/deploy-832e7ea-disponibilidade.log)
+    01:52:08  proto2-asg-app: Pending None%
+    01:52:24  proto2-asg-app: InProgress 25%
+    01:57:39  proto2-asg-app: InProgress 100%
+    01:58:42  proto2-asg-app: Successful 100%
+    Disponibilidade durante o refresh: 380 de 380 respostas com HTTP 200
+
+==> 4/4 Verificação
+https://d650hdzjflpz8.cloudfront.net/api/health → HTTP 200 {"status":"ok","db":"ok"}
++------------+-----------------------+----------+
+|   Estado   |       Instancia       |  Saude   |
++------------+-----------------------+----------+
+|  InService |  i-0ee82ce74d0c12ab9  |  Healthy |
++------------+-----------------------+----------+
+
+==> Pronto. /proto2/prod/IMAGE_TAG = 832e7eaa6d13d38a9bbeed16367388b1f8186b30
 ```
+
+O refresh levou **6 min 34 s** (01:52:08 → 01:58:42 UTC), menos que a estimativa. Pelas atividades do grupo (horários de Brasília):
+
+| Horário | O que aconteceu |
+|---|---|
+| 22:52:11 | Refresh `7448cae4-...` iniciado |
+| 22:52:12 | Lançada a `i-0ee82ce74d0c12ab9` com o SHA novo (atividade concluída às 22:57:17, depois do boot e do warm-up de 300 s) |
+| 22:57:24 | A `i-0ae58b76f0c4ab58c` (SHA antigo) sai de serviço; encerrada às 22:58:16, depois do *deregistration delay* |
+| 22:58:28 | Refresh `Successful`, 100% |
+
+A instância antiga só saiu depois de a nova estar saudável (`MinHealthyPercentage=100`). O grupo de workers estava em 0 e não foi trocado: o próximo worker lê o SHA novo no boot.
+
+![Aba Instance refresh do proto2-asg-app: refresh 7448cae4 Successful, 100%, de 22:52:11 a 22:58:28](img/report_18_deploy_01_refresh_app.png)
+
+![Atividades do proto2-asg-app: lançamento da i-0ee82ce74d0c12ab9 e encerramento da i-0ae58b76f0c4ab58c, ambos "in response to an instance refresh"](img/report_18_deploy_02_atividades.png)
 
 ### 4.2 Cutover da proto1
 
-A `proto1-app` (`i-0aef26cfc5b4bbb7f`) está parada desde 2026-12-08 (report 16, seção 2). Faltam os dois passos abaixo, que não afetam a sprint 2.
+A `proto1-app` (`i-0aef26cfc5b4bbb7f`) está parada desde 2026-12-08 (report 16, seção 2). Os dois passos abaixo foram executados em 2026-12-08, depois do deploy; não afetam a sprint 2.
 
 **1. Liberar o Elastic IP `proto1-eip`.** Um IPv4 público cobra por hora mesmo associado a uma instância parada (ARQ §13). Liberado, o endereço (o do `52-15-241-143.sslip.io`) não volta: outro cliente da AWS pode recebê-lo. O endereço público da aplicação é o da CloudFront.
 
@@ -144,9 +180,7 @@ aws ec2 describe-security-groups --group-ids "$SG_DB" \
 
 Esperado no fim: só os IDs do `proto2-sg-app` e do `proto2-sg-worker`.
 
-```text
-<!-- PREENCHER: saídas dos dois passos -->
-```
+As saídas do terminal não foram guardadas; o resultado está nos prints da seção 7.4.
 
 A instância parada, o `proto1-sg-web`, a `proto1-ec2-role`, os parâmetros `/proto1/prod/*` e a PoC da CloudFront (`proto2-cdn-poc`) saem no teardown (#26).
 
@@ -169,15 +203,13 @@ IMAGE_TAG=<sha completo> bash infra/scripts/18_deploy.sh
 
 ## 6. Recursos criados ou modificados
 
-<!-- PREENCHER: SHAs e IDs reais -->
-
 | Recurso | O que mudou |
 |---|---|
-| Parâmetro `/proto2/prod/IMAGE_TAG` | De `<sha anterior>` para `<sha novo>` (versão `<n>`) |
-| Instâncias do `proto2-asg-app` | `<id antiga>` substituída por `<id nova>` |
-| Instâncias do `proto2-asg-worker` | <!-- se havia instâncias --> |
+| Parâmetro `/proto2/prod/IMAGE_TAG` | De `d7145386f3b2a20dc390c7de3e1aea1ff70e5487` (`dev`, report 16) para `832e7eaa6d13d38a9bbeed16367388b1f8186b30` (`main`, merge do PR #127) |
+| Instâncias do `proto2-asg-app` | `i-0ae58b76f0c4ab58c` substituída por `i-0ee82ce74d0c12ab9` (refresh `7448cae4-6295-406e-a9b2-a92badf566d7`) |
+| Instâncias do `proto2-asg-worker` | nenhuma (grupo em 0); a próxima sobe com o SHA novo |
 | Elastic IP `proto1-eip` | Liberado |
-| `proto1-sg-db` | Removida a entrada 5432 do `proto1-sg-web` |
+| `proto1-sg-db` (`sg-035eab28e4158d2d8`) | Removida a entrada 5432 do `proto1-sg-web`; ficam a do `proto2-sg-app` (`sg-08c0c7801bc208a53`) e a do `proto2-sg-worker` (`sg-0cf3cbd4c92f10d5c`) |
 
 Nenhum recurso novo é criado: o instance refresh usa o launch template e os grupos dos reports 16 e 17.
 
@@ -202,10 +234,12 @@ cat infra/.state/deploy-<sha7>-disponibilidade.log | awk '{print $2}' | sort | u
 ```
 
 ```text
-<!-- PREENCHER -->
+    380 200
 ```
 
 Esperado: todas as respostas 200. Durante a troca o ALB tem as duas instâncias saudáveis por um tempo, e a antiga só sai depois do *deregistration delay* (30 s), que deixa as requisições em andamento terminarem.
+
+**Resultado: 380 de 380 respostas com HTTP 200**, um `curl` por segundo do início ao fim do refresh, no `/api/health` com banco, passando por CloudFront → ALB → instância. Nenhuma requisição falhou na troca de versão.
 
 ### 7.3 Versão no ar e fluxo completo
 
@@ -223,15 +257,21 @@ sudo docker compose -f /opt/proto2/docker-compose.app.yml ps --format '{{.Servic
 
 E pelo navegador, em `https://d650hdzjflpz8.cloudfront.net`: login, upload de uma imagem e de um vídeo curto (passa pelo worker) e logout.
 
-```text
-<!-- PREENCHER -->
-```
+`/api/health` pela CloudFront → `HTTP 200 {"status":"ok","db":"ok"}` no fim do script (seção 4.1).
+
+Pelo navegador, depois do deploy, a aplicação abriu logada na conta do responsável, servida pela versão da `main`. O fluxo completo (cadastro, perfil, upload de imagem e logout) foi verificado na mesma infraestrutura com o SHA anterior, que tem o mesmo código (report 16, seção 7.2), e o vídeo processado pelo worker no report 17.
+
+![Aplicação em d650hdzjflpz8.cloudfront.net depois do deploy da main, logada: Meu Drive e "0 B de 100 MB"](img/report_18_deploy_03_aplicacao.png)
 
 ### 7.4 Cutover
 
-```text
-<!-- PREENCHER: describe-addresses → 0 e as regras do proto1-sg-db (seção 4.2) -->
-```
+**Elastic IP:** o `proto1-eip` não aparece mais na lista de Elastic IPs. As duas entradas que restam não têm a tag `Name` e não estão associadas a instância (seção 10).
+
+![Elastic IPs depois do cutover: o proto1-eip não está mais na lista](img/report_18_deploy_04_eips.png)
+
+**`proto1-sg-db`:** duas regras de entrada, ambas PostgreSQL 5432: do `proto2-sg-app` (`sg-08c0c7801bc208a53`) e do `proto2-sg-worker` (`sg-0cf3cbd4c92f10d5c`). A do `proto1-sg-web` saiu.
+
+![proto1-sg-db, entrada: 5432 só do proto2-sg-app e do proto2-sg-worker](img/report_18_deploy_05_sg_db.png)
 
 ## 8. Como conectar / integrar
 
@@ -251,11 +291,11 @@ E pelo navegador, em `https://d650hdzjflpz8.cloudfront.net`: login, upload de um
 
 ## 10. Problemas encontrados e soluções
 
-<!-- PREENCHER com o que aparecer na execução -->
-
 | Problema | Solução |
 |---|---|
-| | |
+| Nenhum no deploy | O script passou pelas checagens, o refresh terminou em 6 min 34 s e todas as respostas foram 200 |
+| Depois do cutover, a lista de Elastic IPs mostra duas entradas sem nome (`18.226.211.85` e `77.112.239.4`), sem instância associada, com IPs privados `10.0.1.24` e `10.0.2.153` (um em cada subnet pública) | **Não são o `proto1-eip`** e não foram mexidas. A origem não foi identificada neste report: os IPs privados nas duas subnets públicas sugerem interfaces de rede de um serviço gerenciado, como os nós do ALB, mas isso não foi conferido. Antes de qualquer ação, ver a interface de rede associada (`aws ec2 describe-addresses --public-ips 18.226.211.85 77.112.239.4 --query 'Addresses[].[PublicIp,NetworkInterfaceId,NetworkInterfaceOwnerId]'`). O inventário do teardown (#26) cobre os endereços |
+| A descrição do `proto1-sg-db` ainda diz "somente a partir do proto1-sg-web" | A descrição de um security group não pode ser editada depois de criado; vale o que está nas regras. O nome e a descrição saem com o grupo no teardown (#26) |
 
 ### Troubleshooting
 
