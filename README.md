@@ -219,7 +219,8 @@ A validação em produção está no [checklist de validação](docs/checklist_v
 | [backend/README.md](backend/README.md) | Como rodar e testar a API e o worker, fila local, camadas, migrações e variáveis |
 | [frontend/README.md](frontend/README.md) | Como rodar e testar o frontend, rotas, sessão, upload e tema |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Fluxo de git (`dev` e `main`), commits, TDD, tags da AWS e checklist do PR |
-| [Apresentação da sprint 1](docs/apresentacao/roteiro.md) | Roteiro e tabela de contribuições da sprint 1 (#27); o da sprint 2 é a #91 |
+| [Apresentação da sprint 2](docs/apresentacao/roteiro_sprint2.md) | Roteiro, tabela de contribuições e diagrama didático da arquitetura na AWS ([PNG](docs/apresentacao/arquitetura_sprint2.drawio.png), [PDF](docs/apresentacao/arquitetura_sprint2.drawio.pdf) e [`.drawio`](docs/apresentacao/arquitetura_sprint2.drawio) editável) (#91) |
+| [Apresentação da sprint 1](docs/apresentacao/roteiro.md) | Roteiro e tabela de contribuições da sprint 1 (#27) |
 | [Swagger](https://d650hdzjflpz8.cloudfront.net/api/docs) | Documentação interativa da API (em produção; localmente em `/api/docs`) |
 | [Issues](https://github.com/vickminari/aws-prototype/issues) e [milestones](https://github.com/vickminari/aws-prototype/milestones) | Tarefas, responsáveis, dependências e critérios de aceite |
 
@@ -245,4 +246,4 @@ A validação em produção está no [checklist de validação](docs/checklist_v
 | Thalys Yago | Frontend base, camada de API e sessão, login, cadastro e perfil, security groups, modo escuro e transições | #4, #12, #13, #15, #18, #37, #53 |
 | Jailson Zarur | CI, dashboard e logout, alteração de senha, EC2 e Elastic IP, deploy e HTTPS | #6, #14, #16, #22, #23 |
 
-Cada issue foi feita numa branch própria e entrou na `dev` por PR revisado, com merge commit (sem squash), para preservar a autoria e a sequência dos commits; a `main` só recebe PRs `dev → main` com 2 aprovações (ADR-031). A tabela de contribuições detalhada de cada sprint fica no roteiro da apresentação (#27 e #91).
+Cada issue foi feita numa branch própria e entrou na `dev` por PR revisado, com merge commit (sem squash), para preservar a autoria e a sequência dos commits; a `main` só recebe PRs `dev → main` com 2 aprovações (ADR-031). A tabela de contribuições detalhada de cada sprint fica no roteiro da apresentação ([sprint 1](docs/apresentacao/roteiro.md#tabela-de-contribuições), [sprint 2](docs/apresentacao/roteiro_sprint2.md#8-contribuições)).
