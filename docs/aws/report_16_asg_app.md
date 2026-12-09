@@ -10,7 +10,7 @@
 | Como foi criado | Script `infra/scripts/16_asg_app.sh` no CloudShell (seção 4) |
 | Script relacionado | `infra/scripts/16_asg_app.sh` (usa `00_env.sh` e `lib.sh`, com `PROJECT=proto2`); `infra/ec2/user-data-app.sh`, `infra/ec2/cloudwatch-agent.json` e `docker-compose.app.yml` |
 
-> **Resultado:** criado em 2026-12-08. A aplicação abre por `https://d650hdzjflpz8.cloudfront.net`, servida pelo ASG, e o teste de escala por CPU levou o grupo de 1 a 3 instâncias e de volta a 1 (seção 7). **Pendente:** o gatilho de memória não foi demonstrado (a métrica e os alarmes existem; seções 7.5 e 10).
+> **Resultado:** criado em 2026-12-08. A aplicação abre por `https://d650hdzjflpz8.cloudfront.net`, servida pelo ASG, e o teste de escala por CPU levou o grupo de 1 a 3 instâncias e de volta a 1 (seção 7). **Pendente:** o gatilho de memória ainda não foi demonstrado. O primeiro teste usou um comando que não ocupava memória suficiente (seções 7.5 e 10); a métrica e os alarmes existem e o teste será repetido com o comando corrigido.
 
 ## 1. Objetivo
 
@@ -446,13 +446,24 @@ O grupo foi a **3** instâncias, e não a 2: seis minutos depois do primeiro lan
 ```bash
 aws ssm send-command --document-name AWS-RunShellScript \
   --targets "Key=tag:aws:autoscaling:groupName,Values=proto2-asg-app" \
-  --parameters 'commands=["dnf install -y stress-ng","stress-ng --vm 1 --vm-bytes 60% --vm-keep --timeout 600s"]' \
+  --parameters 'commands=["dnf install -y stress-ng","stress-ng --vm 1 --vm-bytes 1150M --vm-keep --vm-hang 0 --timeout 600s"]' \
   --query Command.CommandId --output text
 ```
 
-O `--vm-bytes 60%` soma-se ao uso de base da instância (seção 7.4); ajustar para o total passar de 80% sem chegar a 100%, onde o sistema começaria a matar processos.
+Os 1150 MB somam-se ao uso de base da instância (24,5% de ~1,9 GB, seção 7.4) e levam o total a cerca de 85%, acima do alvo e longe de 100%, onde o sistema começaria a matar processos. O tamanho é fixo, e não uma porcentagem, pelo motivo abaixo. `--vm-keep --vm-hang 0` mantém a memória ocupada sem variar.
 
-**Resultado: não demonstrado.** Nesta execução nenhuma atividade de escala foi registrada pela política de memória, e a causa não foi determinada (seção 10). O que está verificado é o caminho até o alarme: a métrica chega ao CloudWatch com a dimensão do grupo e o alarme alto de memória a lê (seção 7.4).
+**Resultado: ainda não demonstrado.** A primeira tentativa (2026-12-08, 23:51 UTC) usou `--vm-bytes 60%`. O comando terminou com sucesso depois dos 10 min, mas a memória do grupo só foi de 24,3% para 31,2% e nenhuma atividade de escala aconteceu:
+
+```text
+2026-12-08T23:43:00+00:00       24.32238928096553
+2026-12-08T23:48:00+00:00       30.86529610309911
+2026-12-08T23:53:00+00:00       31.221847192390303
+2026-12-08T23:58:00+00:00       31.17193413112407
+```
+
+A causa foi o comando, não a política. No `stress-ng` 0.15.05, a porcentagem do `--vm-bytes` é calculada sobre a memória **livre** (`MemFree`), não sobre a total. Numa instância com as imagens Docker em cache quase não sobra memória livre (o cache é liberado sob demanda, mas não conta como livre), então 60% disso foi cerca de 125 MB. Conferido num container `amazonlinux:2023` com a mesma versão: com 1380 MB livres, `60%` ocupou 829 MB; com `1150M`, ocupou 1151 MB e os manteve.
+
+O que já está verificado é o caminho até o alarme: a métrica chega ao CloudWatch com a dimensão do grupo, subiu durante o teste e o alarme alto de memória a lê (seção 7.4). Falta repetir o teste com o comando acima e ver a política lançar a instância.
 
 ### 7.6 Logs
 
@@ -527,7 +538,7 @@ O total cabe na estimativa da ARQ §13 (~US$ 5–10 para o app com escala agenda
 | Problema | Solução |
 |---|---|
 | No teste de CPU o grupo foi a 3 instâncias, e não a 2 como previsto | Não é erro: a política só soma instâncias enquanto a média do grupo está acima do alvo, e às 23:25:42 ela ainda estava. A instância nova não recebeu o `stress-ng` (o Run Command só alcança as instâncias que existem no envio); a causa provável é a média ter continuado alta enquanto a instância nova fazia o boot e ainda estava no warm-up de 300 s. Os valores de CPU do grupo nesse intervalo não foram guardados. O máximo de 3 limita esse efeito |
-| O gatilho de memória não disparou no teste da seção 7.5 | Causa não determinada. A conferir: o estado do comando (`aws ssm list-command-invocations --details`) e o pico de `mem_used_percent` no intervalo. Com 24,5% de uso de base, um valor fixo deixa a conta explícita: `--vm-bytes 1150M` leva a instância a cerca de 85% |
+| O gatilho de memória não disparou no primeiro teste: a memória só foi de 24% para 31% | O `--vm-bytes 60%` do `stress-ng` é 60% da memória **livre**, que na instância era pouca por causa do cache de disco. Trocado por um tamanho fixo, `--vm-bytes 1150M --vm-keep --vm-hang 0`, que leva o total a cerca de 85% (seção 7.5). O `list-command-invocations --details` e o máximo de `mem_used_percent` no intervalo mostraram a causa |
 | Os alarmes baixos apareceram em `INSUFFICIENT_DATA` logo depois da criação | Esperado: eles avaliam 15 minutos de dados. Passam a `OK` ou `ALARM` depois disso |
 | O limiar do alarme baixo de CPU mudou de 72 para 56 durante o teste | Esperado: o Auto Scaling recalcula o limiar do scale-in conforme a capacidade do grupo |
 
