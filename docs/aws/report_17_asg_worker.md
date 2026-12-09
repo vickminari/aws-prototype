@@ -321,7 +321,7 @@ E no CloudWatch Logs, `/proto2/worker`, stream com o ID da instância: `Worker p
 
 ![CloudWatch Logs, /proto2/worker, stream i-0c0277b4d6d93fd71: às 23:59:32 o job falha com relation "media_objects" does not exist](img/report_17_asg_worker_07_logs.png)
 
-**Ponta a ponta com vídeo.** Feito em 2026-12-08, com o app no ar (#85) e o grupo em 0: um vídeo de 21,8 MB (`fechei o g.mp4`) enviado pela interface em `https://d650hdzjflpz8.cloudfront.net`. Horários de Brasília, do S3, do histórico dos alarmes, das atividades do ASG e do CloudWatch Logs:
+**Ponta a ponta com vídeo.** Feito em 2026-12-08, com o app no ar (#85) e o grupo em 0: um vídeo de 21,8 MB, 19 s em 1280 × 720 (`fechei o g.mp4`), enviado pela interface em `https://d650hdzjflpz8.cloudfront.net`. Horários de Brasília, do S3, do histórico dos alarmes, das atividades do ASG e do CloudWatch Logs:
 
 | Horário | O que aconteceu | Desde o envio |
 |---|---|---|
@@ -330,7 +330,7 @@ E no CloudWatch Logs, `/proto2/worker`, stream com o ID da instância: `Worker p
 | 22:00:11 | ASG lança `i-0ec7404e32fd44a1a` (*Launching a new EC2 instance*) | 2:03 |
 | 22:00:26 | `proto2-worker-backlog-empty`: ALARM → OK | 2:18 |
 | 22:01:35 | `Worker pronto (fila: SqsQueueService)` e `Job do arquivo c8a15ca9-... (recebimento 1 de 3)` no log `/proto2/worker` | **3:27** |
-| 22:01:42 | `Job do arquivo c8a15ca9-... concluído: ready`; `480p.mp4` e `thumb.jpg` gravados no S3 | **3:34** |
+| 22:01:42 | `Job do arquivo c8a15ca9-... concluído: ready`; `480p.mp4` e `thumb.jpg` gravados no S3 (o 720p é o próprio original) | **3:34** |
 | 22:04:08 | `proto2-worker-backlog-high`: ALARM → OK | 6:00 |
 | 22:13:26 | `proto2-worker-backlog-empty`: OK → **ALARM** (10 períodos com visíveis + em processamento = 0); política `proto2-worker-scale-in`, desejada 1 → 0 | 15:18 |
 | 22:13:32 | ASG seleciona `i-0ec7404e32fd44a1a` para encerrar (*Terminating EC2 instance*) | 15:24 |
@@ -339,9 +339,9 @@ E no CloudWatch Logs, `/proto2/worker`, stream com o ID da instância: `Worker p
 
 Resultado: com o grupo em 0, do envio ao worker com a mensagem: **3 min 27 s**, e o vídeo ficou `ready` com **3 min 34 s**, dentro do RNF-06 (< 5 min). O processamento em si levou 7 s; o resto é o atraso da métrica do SQS até o alarme (2 min) e o boot da instância com o user data (~1 min 24 s). O grupo voltou a 0 cerca de 12 min depois do `ready`: os 10 min do alarme `empty` mais o atraso da métrica.
 
-Este vídeo tem resolução menor que 720p (só gerou a versão `480p`) e não serve de medição do **RNF-04** (vídeo de 1 min em 1080p com versões em < 3 min com o worker ligado), que fica com o teste de carga e a validação final (#88, #89).
+Este vídeo é de 19 s em 720p (versões 720p, o original, e 480p) e não serve de medição do **RNF-04** (vídeo de 1 min em 1080p com versões em < 3 min com o worker ligado), que fica com o teste de carga e a validação final (#88, #89).
 
-![Página do arquivo fechei o g.mp4 com o status Pronto, o player e a versão 480p](img/report_17_asg_worker_08_video_ready.png)
+![Página do arquivo fechei o g.mp4 com o status Pronto, o player, as propriedades (19 s, 1280 × 720) e as versões 720p e 480p](img/report_17_asg_worker_08_video_ready.png)
 
 ![Activity history do proto2-asg-worker: Launching i-0ec7404e32fd44a1a às 22:00:12 pelo alarme high (desejada 0 → 1) e Terminating às 22:13:32 pelo alarme empty (desejada 1 → 0)](img/report_17_asg_worker_09_atividades_video.png)
 
