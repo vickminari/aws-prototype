@@ -1662,7 +1662,7 @@ A primeira instância do grupo aplica as migrações pendentes no RDS; por isso 
 
 ### 8.18 Auto Scaling dos workers (#86)
 
-[Report 17](aws/report_17_asg_worker.md), script `infra/scripts/17_asg_worker.sh`, responsável José Victor.
+[Report 17](aws/report_17_asg_worker.md), script `infra/scripts/17_asg_worker.sh`, responsável José Victor. **Verificado ponta a ponta em 2026-12-08:** com o grupo em 0, um vídeo enviado pela CloudFront ficou `ready` 3 min 34 s depois do envio (worker com a mensagem em 3 min 27 s, RNF-06), e o grupo voltou a 0 ~12 min depois; com o worker já ligado, um vídeo de 1 min em 1080p ficou `ready` com as três versões 1 min 3 s depois do fim do upload (RNF-04); a falha transitória com três recebimentos e a ida para a DLQ foram verificadas em 2026-12-07 (report 17, seção 7).
 
 **Launch template `proto2-lt-worker`:** AMI do Amazon Linux 2023 resolvida pelo próprio template (`resolve:ssm:` do parâmetro público, sempre a mais recente), tipo **`c7i-flex.large`** (2 vCPU, 4 GB, sem crédito de CPU limitando a transcodificação, ADR-028), SG `proto2-sg-worker`, instance profile `proto2-worker-role`, IMDSv2 com hop limit 2, gp3 de 20 GB criptografado, sem key pair e user data `infra/ec2/user-data-worker.sh`: Docker + Compose, clone em `/opt/proto2`, `load-env.sh` (`/proto2/prod/`), checkout do SHA de `IMAGE_TAG` e `docker compose -f docker-compose.worker.yml pull` e `up -d` (`RUN_MIGRATIONS=0`, seção 9.1). Sem CloudWatch Agent: a escala é pela fila, não pela RAM.
 

@@ -4,7 +4,7 @@
 |---|---|
 | Responsável | José Victor |
 | Issue | #86 |
-| Data | 2026-12-07 |
+| Data | 2026-12-07 (verificação ponta a ponta com vídeo em 2026-12-08) |
 | Projeto (AWS Settings) | `proto-tes` |
 | Região | `us-east-2` (Ohio) |
 | Como foi criado | Script `infra/scripts/17_asg_worker.sh`, pelo AWS CLI autenticado com o próprio login (seção 4) |
@@ -187,10 +187,6 @@ No console, o resultado (2026-12-07):
 
 ![CloudWatch Alarms: proto2-worker-backlog-high e proto2-worker-backlog-empty com as ações habilitadas](img/report_17_asg_worker_04_alarmes_01.png)
 
-<!-- PRINT que falta:
-  report_17_asg_worker_08_video_ready.png (verificação ponta a ponta, quando o app estiver no ar)
--->
-
 ## 5. Equivalente via AWS CLI
 
 ```bash
@@ -325,13 +321,51 @@ E no CloudWatch Logs, `/proto2/worker`, stream com o ID da instância: `Worker p
 
 ![CloudWatch Logs, /proto2/worker, stream i-0c0277b4d6d93fd71: às 23:59:32 o job falha com relation "media_objects" does not exist](img/report_17_asg_worker_07_logs.png)
 
-**Ponta a ponta com vídeo** (depende do app no ar: #83, #84 e #85). Com o ASG em 0, enviar um vídeo curto pela interface: a instância sobe, o vídeo passa de `queued` a `processing` e `ready` com as versões, e o grupo volta a 0 depois de 10 min. Registrar o tempo do upload até `ready` (RNF-04 e RNF-06) e os prints do CloudWatch e das atividades do ASG.
+**Ponta a ponta com vídeo.** Feito em 2026-12-08, com o app no ar (#85) e o grupo em 0: um vídeo de 21,8 MB, 19 s em 1280 × 720 (`fechei o g.mp4`), enviado pela interface em `https://d650hdzjflpz8.cloudfront.net`. Horários de Brasília, do S3, do histórico dos alarmes, das atividades do ASG e do CloudWatch Logs:
+
+| Horário | O que aconteceu | Desde o envio |
+|---|---|---|
+| 21:58:08 | Original gravado no S3 (`users/<usuário>/videos/c8a15ca9-1654-490c-b248-b5e8ecd36387/original.mp4`); a conclusão do upload põe o job na fila | — |
+| 22:00:08 | `proto2-worker-backlog-high`: OK → **ALARM**; política `proto2-worker-scale-out`, desejada 0 → 1 | 2:00 |
+| 22:00:11 | ASG lança `i-0ec7404e32fd44a1a` (*Launching a new EC2 instance*) | 2:03 |
+| 22:00:26 | `proto2-worker-backlog-empty`: ALARM → OK | 2:18 |
+| 22:01:35 | `Worker pronto (fila: SqsQueueService)` e `Job do arquivo c8a15ca9-... (recebimento 1 de 3)` no log `/proto2/worker` | **3:27** |
+| 22:01:42 | `Job do arquivo c8a15ca9-... concluído: ready`; `480p.mp4` e `thumb.jpg` gravados no S3 (o 720p é o próprio original) | **3:34** |
+| 22:04:08 | `proto2-worker-backlog-high`: ALARM → OK | 6:00 |
+| 22:13:26 | `proto2-worker-backlog-empty`: OK → **ALARM** (10 períodos com visíveis + em processamento = 0); política `proto2-worker-scale-in`, desejada 1 → 0 | 15:18 |
+| 22:13:32 | ASG seleciona `i-0ec7404e32fd44a1a` para encerrar (*Terminating EC2 instance*) | 15:24 |
+| 22:13:33–22:13:35 | Log do worker: `Sinal SIGTERM recebido; encerrando` e `Worker encerrado` (2 s, sem job em andamento) | 15:27 |
+| 22:13:54 | Atividade de término concluída; grupo em 0 desejadas / 0 instâncias | 15:46 |
+
+Resultado: com o grupo em 0, do envio ao worker com a mensagem: **3 min 27 s**, e o vídeo ficou `ready` com **3 min 34 s**, dentro do RNF-06 (< 5 min). O processamento em si levou 7 s; o resto é o atraso da métrica do SQS até o alarme (2 min) e o boot da instância com o user data (~1 min 24 s). O grupo voltou a 0 cerca de 12 min depois do `ready`: os 10 min do alarme `empty` mais o atraso da métrica.
+
+Este vídeo é de 19 s em 720p (versões 720p, o original, e 480p) e não serve de medição do **RNF-04**, feita a seguir.
+
+**RNF-04: vídeo de 1 min em 1080p com o worker ligado.** Logo depois, o grupo foi posto em mínimo 1 à mão (`update-auto-scaling-group --min-size 1`, como a ação agendada da apresentação faz) para medir sem a partida a frio. Com o `Worker pronto` no log, um vídeo de 99,4 MB, 1:00 em 1920 × 1080 a 60 fps (`ironfist_mvp.mp4`), foi enviado pela interface por um usuário novo (a cota é de 100 MB por usuário). Horários de Brasília; os do navegador são aproximados, os demais vêm do S3 e do CloudWatch Logs:
+
+| Horário | O que aconteceu |
+|---|---|
+| 22:19:07 | Mínimo 1: o ASG lança `i-083758536001ef531` |
+| 22:20:23 | `Worker pronto (fila: SqsQueueService)` |
+| ~22:21:20 | Envio iniciado no navegador |
+| 22:22:13 | Original gravado no S3 (fim do upload) e, no mesmo segundo, `Job do arquivo 08bebe22-4e89-47c4-a0c3-892b2ac802a4 (recebimento 1 de 3)` |
+| 22:23:16 | `720p.mp4` e `thumb.jpg` no S3; `Job ... concluído: ready` |
+| 22:23:17 | `480p.mp4` no S3 |
+| ~22:23:30 | Página do arquivo com o status Pronto (a página consulta a cada 5 s) |
+| 22:25:14 | Mínimo de volta a 0 |
+| 22:25:31 | O alarme `empty`, já em ALARM, leva a desejada a 0; o ASG encerra `i-083758536001ef531` |
+
+Resultado: do fim do upload ao `ready`, **1 min 3 s**; do clique em enviar, ~**2 min** (o resto é o próprio upload de 99,4 MB do navegador direto ao S3). Dentro do **RNF-04** (< 3 min), com as três versões (1080p, que é o original, 720p e 480p) reproduzíveis no player, como pede o RF-2.10. A transcodificação das duas versões levou 63 s na `c7i-flex.large`.
+
+![Página do arquivo ironfist_mvp.mp4 com o status Pronto, as propriedades (1:00, 1920 × 1080, 60 fps) e o seletor de qualidade com 1080p (original), 720p e 480p](img/report_17_asg_worker_11_rnf04_ready.png)
+
+![Página do arquivo fechei o g.mp4 com o status Pronto, o player, as propriedades (19 s, 1280 × 720) e as versões 720p e 480p](img/report_17_asg_worker_08_video_ready.png)
+
+![Activity history do proto2-asg-worker: Launching i-0ec7404e32fd44a1a às 22:00:12 pelo alarme high (desejada 0 → 1) e Terminating às 22:13:32 pelo alarme empty (desejada 1 → 0)](img/report_17_asg_worker_09_atividades_video.png)
+
+![Gráfico do proto2-worker-backlog-high em UTC: ApproximateNumberOfMessagesVisible em 1 por volta de 01:00 e o alarme em ALARM nesse trecho](img/report_17_asg_worker_10_alarme_video.png)
 
 **Mensagem com falha vai para a DLQ.** Já verificado acima, com uma falha real no worker (banco sem as tabelas): três recebimentos com 30 min de intervalo e a mensagem na `proto2-media-jobs-dlq` depois do 3º. Com o app no ar, a única diferença esperada é que o worker consegue marcar o arquivo `failed` no 3º recebimento.
-
-```text
-<!-- PREENCHER quando o app estiver no ar -->
-```
 
 ## 8. Como conectar / integrar
 
