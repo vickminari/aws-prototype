@@ -250,6 +250,12 @@ com mínimo 1. O comportamento já está medido no
   dos 10 períodos de 1 min com fila vazia; o worker encerrou com `SIGTERM` em
   17 s. ✅
 
+Essa medição usou uma mensagem enviada manualmente à fila (o job falhou porque
+o banco ainda não tinha as tabelas da sprint 2), e não um upload de vídeo. Para
+o RNF-06 isso não muda o resultado: os alarmes de escala olham só a quantidade
+de mensagens na fila, não o conteúdo. O processamento de um vídeo real está
+medido no RNF-04 (vídeo 1080p em 1 min 3 s, também no report 17).
+
 ### Melhorias propostas
 
 - Mínimo de 2 instâncias do app, uma em cada AZ, para que uma segure o tráfego
