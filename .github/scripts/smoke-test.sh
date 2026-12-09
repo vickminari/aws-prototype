@@ -13,8 +13,7 @@
 #   worker → fila em memória (padrão); espera "Worker pronto" e confere que o SIGTERM
 #            do docker stop termina com código 0
 #   web    → api apontando para 127.0.0.1, porque o Nginx não inicia sem resolver o host
-#            do proxy_pass; GET / e nginx -t com a configuração ativa (o 40-https.sh só a
-#            copia para o conf.d ao iniciar)
+#            do proxy_pass; GET / e nginx -t
 set -euo pipefail
 
 KIND=${1:?uso: smoke-test.sh <api|worker|web> <imagem>}
@@ -90,7 +89,7 @@ smoke_web() {
   docker run -d --name "$NAME" --add-host api:127.0.0.1 -p 127.0.0.1::80 "$IMAGE" >/dev/null
   wait_http_200 "http://$(host_port 80)/"
   echo "ok: GET / → 200"
-  docker exec "$NAME" nginx -t || fail "nginx -t falhou com a configuração ativa"
+  docker exec "$NAME" nginx -t || fail "nginx -t falhou"
   echo "ok: nginx -t"
 }
 

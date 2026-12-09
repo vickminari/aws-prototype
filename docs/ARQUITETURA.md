@@ -507,7 +507,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 ├── frontend/
 │   ├── src/                      # ver seção 7 (Meu Drive, upload, visualização e player na sprint 2)
 │   ├── Dockerfile                # build multi-stage → Nginx
-│   ├── nginx/                    # app.conf + http.conf (sprint 2: só HTTP em produção; HTTPS sai no #87)
+│   ├── nginx/                    # default.conf: SPA + proxy da API, só HTTP (o HTTPS é da CloudFront, #87)
 │   ├── vite.config.ts            # proxy /api → localhost:8000 em dev
 │   ├── package.json
 │   ├── README.md
@@ -532,8 +532,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   ├── user-data-app.sh      # (sprint 2) bootstrap das instâncias do ASG do app
 │   │   ├── user-data-worker.sh   # (sprint 2) bootstrap das instâncias do ASG de workers
 │   │   ├── cloudwatch-agent.json # (sprint 2) métrica mem_used_percent por ASG e log do user data do app
-│   │   ├── load-env.sh           # lê o Parameter Store → gera .env; PARAM_PATH configurável (sprint 2, #81)
-│   │   └── deploy.sh             # deploy da proto1-app (sprint 1; removido depois do cutover)
+│   │   └── load-env.sh           # lê o Parameter Store → gera .env; PARAM_PATH configurável (sprint 2, #81)
 │   ├── cloudfront/
 │   │   └── proto2-cdn.json       # (sprint 2) #84: configuração da distribuição, com marcadores preenchidos pelo script
 │   ├── dev/
@@ -546,7 +545,6 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 ├── docker-compose.yml            # dev local: db, api, elasticmq e worker (sprint 2)
 ├── docker-compose.app.yml        # (sprint 2) produção nas instâncias do app: api + web, imagens do GHCR
 ├── docker-compose.worker.yml     # (sprint 2) produção nas instâncias de worker
-├── docker-compose.prod.yml       # produção da sprint 1 (api + web + certbot); removido no cutover (#87)
 ├── .github/
 │   ├── workflows/
 │   │   ├── ci.yml                # lint, testes e build (ffmpeg instalado no job do backend na sprint 2)
@@ -1704,7 +1702,7 @@ Uma fila sem atividade por ~6 h deixa de publicar métricas no CloudWatch, e ela
 |---|---|---|
 | `ghcr.io/vickminari/aws-prototype-api` | `backend/Dockerfile`, target `api` | Python 3.12, dependências do `uv.lock` (`uv sync --locked`, as mesmas do CI), usuário sem privilégios, `entrypoint.sh` (Alembic se `RUN_MIGRATIONS=1` + Uvicorn) |
 | `ghcr.io/vickminari/aws-prototype-worker` | `backend/Dockerfile`, target `worker` | o mesmo venv da API + FFmpeg, usuário sem privilégios; comando `python -m app.worker`. A camada do FFmpeg vem antes do código e fica em cache entre os builds |
-| `ghcr.io/vickminari/aws-prototype-web` | `frontend/Dockerfile` | build do Vite servido pelo Nginx (só HTTP a partir da #87) |
+| `ghcr.io/vickminari/aws-prototype-web` | `frontend/Dockerfile` | build do Vite servido pelo Nginx, só HTTP (`frontend/nginx/default.conf`, #87) |
 
 **Versões fixadas pelo `uv.lock`:** até 04/12/2026, o estágio `install` usava `pip install .`, que ignora o lock e resolve as versões mais novas no dia do build. Uma dependência indireta publicada depois do lock (`opentelemetry-api` 1.46.0, puxada pelo FastAPI) fez a API responder 500 em todas as rotas dentro do container, inclusive `/api/health`, enquanto os testes, que usam o lock, passavam. Desde então a imagem usa `uv sync --locked`: o build é reproduzível e falha se o `uv.lock` estiver desatualizado em relação ao `pyproject.toml`.
 
@@ -1729,15 +1727,15 @@ O workflow usa o `GITHUB_TOKEN` com `packages: write` só no job publish; nenhum
 | `docker-compose.yml` | dev local | `db` (postgres:16), `api` (build, hot reload, porta 8000), `elasticmq` (porta 9324) e `worker` (build do target `worker`), com volume `media` compartilhado (sprint 2, #71). O frontend roda com `npm run dev` |
 | `docker-compose.app.yml` | instâncias do ASG do app (#85) | `api` e `web` com `image: ...:${IMAGE_TAG}` (sem `build`), `env_file: .env`, `ENVIRONMENT=prod` fixo, `RUN_MIGRATIONS=1`, `restart: unless-stopped`, healthcheck em `/api/health/live`, logs `awslogs` em `/proto2/app` (streams `api/<instância>` e `web/<instância>`); `web` publica só a porta 80, sem `certbot` |
 | `docker-compose.worker.yml` | instâncias do ASG de workers (#86) | `worker` com `image: ...-worker:${IMAGE_TAG}` (sem `build`), `env_file: .env`, `RUN_MIGRATIONS=0`, `restart: unless-stopped`, `stop_grace_period` de 60 s (tempo para devolver o job à fila), logs `awslogs` em `/proto2/worker`. Sem `ENVIRONMENT=prod` fixo (ADR-035) |
-| `docker-compose.prod.yml` | `proto1-app` (sprint 1) | `api`, `web` e `certbot`; **removido do repositório depois do cutover** (#87) |
+| `docker-compose.prod.yml` | `proto1-app` (sprint 1) | `api`, `web` e `certbot`; **removido do repositório na #87** (continua no histórico do git) |
 
-**Nginx na sprint 2 (planejado, #87):** só HTTP na porta 80 (TLS termina na CloudFront). Saem `https.conf`, `http-redirect.conf`, `40-https.sh` e o serviço `certbot`. O `app.conf` mantém SPA (`try_files $uri /index.html`), proxy de `/api/` para `http://api:8000`, gzip e os headers `X-Content-Type-Options`, `X-Frame-Options` e `Referrer-Policy`. Passa a enviar `X-Forwarded-Proto: https` à API, para que URLs e redirects gerados pelo FastAPI saiam em HTTPS. O `client_max_body_size 3m` continua: só o avatar passa pela API; a mídia vai direto ao S3.
+**Nginx na sprint 2 (#87):** só HTTP na porta 80, num arquivo só, `frontend/nginx/default.conf` (o TLS termina na CloudFront). Saíram `app.conf`, `http.conf`, `https.conf`, `http-redirect.conf`, `40-https.sh` e o serviço `certbot`. Continuam o SPA (`try_files $uri /index.html`), o proxy de `/api/` para `http://api:8000`, o gzip e os headers `X-Content-Type-Options`, `X-Frame-Options` e `Referrer-Policy`; o HSTS vem da CloudFront (seção 8.16). O Nginx envia `X-Forwarded-Proto: https` fixo à API: o usuário sempre chega por HTTPS, mas o trecho ALB → instância é HTTP, e o `$scheme` diria `http`. O `client_max_body_size 3m` continua: só o avatar passa pela API; a mídia vai direto ao S3.
 
 ### 9.2 Deploy da sprint 1 (registro)
 
-Detalhes no [report 07](aws/report_07_deploy.md) (ADR-015). Na `proto1-app`, pelo Session Manager: `sudo -i`, `cd /opt/proto1 && ./infra/ec2/deploy.sh`, que faz `git pull --ff-only`, roda o `load-env.sh` (`/proto1/prod/`), `docker compose -f docker-compose.prod.yml up -d --build --wait`, emite o certificado no primeiro deploy, limpa imagens e testa `/api/health` por HTTP e HTTPS. Continua valendo até o cutover (seção 9.5).
+Detalhes no [report 07](aws/report_07_deploy.md) (ADR-015). Na `proto1-app`, pelo Session Manager: `sudo -i`, `cd /opt/proto1 && ./infra/ec2/deploy.sh`, que faz `git pull --ff-only`, roda o `load-env.sh` (`/proto1/prod/`), `docker compose -f docker-compose.prod.yml up -d --build --wait`, emite o certificado no primeiro deploy, limpa imagens e testa `/api/health` por HTTP e HTTPS. Valeu até o cutover (seção 9.5). O `deploy.sh` e o `docker-compose.prod.yml` saíram do repositório na #87 e continuam no histórico do git.
 
-> ⚠️ **Desde 04/12/2026, não rodar o `deploy.sh` na `proto1-app`.** O `backend/Dockerfile` da `main` ainda instala as dependências com `pip install .` (corrigido só na `dev`, #105, seção 9.1), e uma imagem construída a partir de agora responde 500 em todas as rotas. O que está no ar continua funcionando, porque a imagem de lá já foi construída. Para aplicar um parâmetro novo do Parameter Store sem rebuild (por exemplo, a PoC da CloudFront, #84), como root: `cd /opt/proto1 && bash ./infra/ec2/load-env.sh && docker compose -f docker-compose.prod.yml up -d --no-build --wait`. O aviso vale até o PR `dev → main` ou até o cutover, o que vier antes.
+> ⚠️ **A `proto1-app` está parada desde 2026-12-08 e não deve ser religada** (report 16, seção 2): o RDS já tem a migração da sprint 2, que o Alembic dela não conhece (seção 9.5).
 
 ### 9.3 Walking skeleton da sprint 2 (#83–#85)
 
@@ -1745,20 +1743,21 @@ Assim que existirem o ALB (#83), a CloudFront final (#84) e o ASG do app (#85), 
 
 **Feito em 2026-12-08** (report 16): o commit `d7145386` da `dev` é servido por CloudFront → ALB → ASG, com as imagens do GHCR.
 
-### 9.4 Deploy da sprint 2: imagens no GHCR + instance refresh (planejado, #87)
+### 9.4 Deploy da sprint 2: imagens no GHCR + instance refresh (#87)
 
 Detalhes no [report 18](aws/report_18_deploy_proto2.md) (ADR-025).
 
 1. Push na `dev` ou na `main` → CI verde → `images.yml` publica `api`, `worker` e `web` com a tag = SHA.
 2. No CloudShell: `IMAGE_TAG=<sha> bash infra/scripts/18_deploy.sh`, que:
-   1. grava `/proto2/prod/IMAGE_TAG`;
-   2. dispara `aws autoscaling start-instance-refresh` em `proto2-asg-app` (`MinHealthyPercentage=100`, `MaxHealthyPercentage=200`: sobe a instância nova antes de tirar a antiga) e em `proto2-asg-worker` (se houver instâncias);
-   3. acompanha o refresh até terminar.
+   1. confere, antes de mudar qualquer coisa, que o SHA tem as imagens `api`, `web` e `worker` no GHCR e os dois arquivos compose, e que o SHA em produção não tem migração que o novo não conhece (comparação pela API do GitHub; ADR-037);
+   2. grava `/proto2/prod/IMAGE_TAG` e mostra o comando de rollback com o SHA anterior;
+   3. dispara `aws autoscaling start-instance-refresh` em `proto2-asg-app` (`MinHealthyPercentage=100`, `MaxHealthyPercentage=200`, `SkipMatching=false`: sobe a instância nova antes de tirar a antiga) e em `proto2-asg-worker`; um grupo em 0 instâncias não é trocado, porque a próxima já nasce com o SHA novo;
+   4. acompanha o refresh até terminar, com um `curl` por segundo em `/api/health` pela CloudFront, e mostra quantas respostas não foram 200.
 3. Cada instância nova roda o user data: Docker + CloudWatch Agent → `load-env.sh` → checkout do SHA → `docker compose pull` → `up -d`. No app, o Alembic aplica migrações pendentes com advisory lock (ADR-027).
 4. O ASG só encerra a instância antiga depois que a nova passa no health check do ALB (`/api/health/live`).
 5. Smoke test: `curl -s https://<dist>.cloudfront.net/api/health` → `{"status":"ok","db":"ok"}` e um upload pela interface.
 
-Instâncias criadas por scale-out leem o mesmo `IMAGE_TAG`, então o grupo inteiro roda sempre a mesma versão. **Rollback:** rodar o `18_deploy.sh` com o SHA anterior (desde que a migração do meio seja compatível, por isso o *expand/contract* da seção 5.9).
+Instâncias criadas por scale-out leem o mesmo `IMAGE_TAG`, então o grupo inteiro roda sempre a mesma versão. **Rollback:** rodar o `18_deploy.sh` com o SHA anterior; o script recusa um SHA que não conhece uma migração já aplicada (por isso o *expand/contract* da seção 5.9). O deploy continua manual: um merge só publica imagens (ADR-031).
 
 **Qual commit roda na AWS (ADR-031):** há um só ambiente; o que está no ar é o SHA gravado em `IMAGE_TAG`.
 
@@ -1766,14 +1765,14 @@ Instâncias criadas por scale-out leem o mesmo `IMAGE_TAG`, então o grupo intei
 - **Depois do freeze:** só commits da `main` (apresentação, teste de carga e validação).
 - **Migrações:** um SHA que já aplicou migração no RDS não pode ser trocado por um SHA mais antigo, que não conhece a revisão nova (o Alembic falha na subida). Por isso, depois de implantar a `dev`, só se volta a implantar a `main` quando ela já contém esse commit, ou seja, depois do PR `dev → main`.
 
-### 9.5 Cutover da `proto1-app` (planejado, #87)
+### 9.5 Cutover da `proto1-app` (#85 e #87)
 
 O RDS é compartilhado. Se a `proto1-app` reiniciar depois que uma migração da sprint 2 chegar ao banco, o Alembic dela (versão antiga) não reconhece a revisão nova e o container entra em loop de reinício. Por isso a ordem é:
 
 1. Walking skeleton da sprint 2 validado por `https://<dist>.cloudfront.net` (seção 9.3).
 2. **Parar a `proto1-app`** antes do primeiro deploy que traga migração da sprint 2 (a #64 é a primeira). **Feito em 2026-12-08** (`i-0aef26cfc5b4bbb7f`), antes de a primeira instância do `proto2-asg-app` aplicar a migração (report 16, seção 2). Os passos 3 a 5 continuam com a #87.
-3. **Liberar o Elastic IP** `proto1-eip` (cobra por hora mesmo com a instância parada).
-4. Remover do `proto1-sg-db` a regra que aceita o `proto1-sg-web`.
+3. **Liberar o Elastic IP** `proto1-eip` (cobra por hora mesmo com a instância parada). Comandos no report 18, seção 4.2.
+4. Remover do `proto1-sg-db` a regra que aceita o `proto1-sg-web` (report 18, seção 4.2).
 5. Registrar no report 18 o novo endereço público e o que foi aposentado.
 
 A instância parada, o `proto1-sg-web`, a `proto1-ec2-role` e os parâmetros `/proto1/prod/*` são apagados no teardown (#26), depois da nota. O endereço `52-15-241-143.sslip.io` deixa de responder no cutover.
@@ -2190,5 +2189,8 @@ Nota (sprint 2): encerrado para o código novo pelo ADR-030.
 
 **ADR-036 — Detalhes do ASG do app não fixados nos ADR-025, ADR-028 e ADR-032 (issue #85)** | 2026-12-08 | Aceita (complementa o ADR-028 e o ADR-032)
 *Contexto:* ao montar o `proto2-asg-app` ficaram em aberto a frequência da métrica de CPU, a ordem do user data, o que fazer se o CloudWatch Agent falhar, onde ver o log de uma instância que o ASG já substituiu, o health check dos containers e os horários da escala agendada. *Decisão:* (1) **monitoramento detalhado** no launch template: no básico a CPU chega ao CloudWatch a cada 5 min, e o RNF-05 pede o gatilho em 3 min; (2) o user data lê o `IMAGE_TAG` direto da Parameter Store e faz o checkout **antes** de usar qualquer arquivo do repositório, para o compose, o `load-env.sh` e a configuração do agente serem os da mesma versão das imagens; (3) a falha do CloudWatch Agent **não impede** o site de subir (só a escala por memória fica sem dados; a por CPU não depende dele); (4) o agente envia o log do user data para `/proto2/app` (`user-data/<instância>`), porque uma instância que não fica saudável é encerrada pelo ASG junto com o log local; (5) o health check dos containers usa `/api/health/live`, como o ALB (ADR-027), e não o `/api/health` com banco do `docker-compose.prod.yml`; (6) a métrica de memória sai com as dimensões `AutoScalingGroupName` e `InstanceId` e agregação pelo grupo; (7) escala agendada às 00:00 (0 instâncias) e às 07:00 (1), horário de Brasília, com `NIGHTLY_SCHEDULE=0` para não criá-la; (8) o `16_asg_app.sh` confere no GHCR e no GitHub o SHA de `IMAGE_TAG` antes de criar recursos e espera a primeira instância ficar saudável. *Alternativas:* monitoramento básico (gratuito, mas o gatilho de CPU levaria mais de 5 min); rodar o `load-env.sh` da branch padrão antes do checkout (versões diferentes do script e das imagens); tratar a falha do agente como erro fatal (derrubaria o site por causa de uma métrica); uma política única com métrica combinada (a ERS pede "CPU ou RAM"). *Consequências:* ~US$ 2,10 por instância-mês de monitoramento detalhado, proporcional às horas ligadas; um SHA errado em `IMAGE_TAG` é recusado pelo script em vez de gerar um grupo que cria e encerra instâncias em laço; de madrugada o endereço público responde 503 até a ação da manhã ou até alguém religar o grupo à mão.
+
+**ADR-037 — Detalhes do deploy por instance refresh não fixados no ADR-025 (issue #87)** | 2026-12-09 | Aceita (complementa o ADR-025 e o ADR-031)
+*Contexto:* o ADR-025 definiu o deploy como "gravar o `IMAGE_TAG` e disparar o instance refresh", mas deixou em aberto o que conferir antes, o que fazer com um grupo em 0 instâncias, como provar que o site não saiu do ar e o destino dos arquivos da sprint 1. A regra de migração da seção 9.4 dependia de alguém lembrar dela. *Decisão:* (1) o `18_deploy.sh` não muda nada antes de conferir o formato do SHA, as três imagens no GHCR e os dois arquivos compose no commit; (2) a regra de migração é **verificada pelo script**: a comparação `novo...atual` da API do GitHub lista os commits do SHA em produção que o novo não tem, e um arquivo em `backend/alembic/versions/` entre eles interrompe o deploy (`SKIP_MIGRATION_CHECK=1` só para a API do GitHub fora do ar); (3) refresh com `MinHealthyPercentage=100`, `MaxHealthyPercentage=200` e `SkipMatching=false` (o launch template não muda num deploy, e com `true` nenhuma instância seria trocada); (4) grupo em 0 instâncias não é trocado; (5) o script mede a disponibilidade com um `curl` por segundo em `/api/health` pela CloudFront durante o refresh, gravado em `infra/.state/`; (6) o deploy continua manual, sem credencial da AWS no GitHub; (7) o Nginx fica só HTTP num arquivo, com `X-Forwarded-Proto: https` fixo, e o `docker-compose.prod.yml` e o `deploy.sh` da sprint 1 saem do repositório. *Alternativas:* deploy automático por GitHub Actions com role OIDC (exige role nova no IAM e muda o ADR-031 na véspera da apresentação; fica como evolução, seção 14); conferir migrações com o `git` do CloudShell (depende de o clone estar atualizado e de o SHA atual existir nele); manter os arquivos da sprint 1 (configuração quebrada no repositório, que ninguém pode mais usar). *Consequências:* um SHA sem imagens, sem os composes ou atrás de uma migração é recusado antes de qualquer mudança; a evidência de "deploy sem indisponibilidade" sai do próprio script; o deploy depende da API pública do GitHub (60 consultas por hora sem login), com a opção de pular a comparação.
 
 <!-- Novas decisões: adicionar abaixo, numeração sequencial -->

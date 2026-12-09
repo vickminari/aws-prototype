@@ -41,7 +41,7 @@ if [ ! -f /swapfile ]; then
 fi
 swapon -a
 
-# 4. Código da aplicação (repositório público; deploy pela #23 com infra/ec2/deploy.sh)
+# 4. Código da aplicação (repositório público; deploy pela #23 com o deploy.sh, removido no cutover, #87)
 if [ ! -d "${APP_DIR}/.git" ]; then
   git clone "${REPO_URL}" "${APP_DIR}"
 fi

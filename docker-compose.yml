@@ -1,4 +1,5 @@
-# Desenvolvimento local (ARQ §9.1). Produção usa docker-compose.prod.yml (issue #23).
+# Desenvolvimento local (ARQ §9.1). Produção usa docker-compose.app.yml e
+# docker-compose.worker.yml, nas instâncias dos ASGs (#85 e #86).
 #   docker compose up --build   → API em http://localhost:8000/api/docs
 # Fila no ElasticMQ (ARQ §5.10). As credenciais são fictícias: o ElasticMQ não as confere,
 # mas o boto3 exige alguma para assinar as requisições. O boto3 também lê

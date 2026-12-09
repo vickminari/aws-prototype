@@ -75,3 +75,25 @@ retag_as_proto2() {
   esac
   log "${resource} marcado como Project=proto2 (PreviousProject=proto1)"
 }
+
+# Confere, sem login, se a imagem tem a tag no GHCR (os pacotes são públicos, ADR-007).
+# Ex.: ghcr_has_tag vickminari/aws-prototype-api <sha>
+ghcr_has_tag() {
+  local image="$1" tag="$2" token
+  token="$(curl -fsS "https://ghcr.io/token?scope=repository:${image}:pull" \
+    | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')" || return 1
+  [ -n "${token}" ] || return 1
+  curl -fsS -o /dev/null \
+    -H "Authorization: Bearer ${token}" \
+    -H "Accept: application/vnd.oci.image.index.v1+json" \
+    -H "Accept: application/vnd.docker.distribution.manifest.list.v2+json" \
+    -H "Accept: application/vnd.oci.image.manifest.v1+json" \
+    -H "Accept: application/vnd.docker.distribution.manifest.v2+json" \
+    "https://ghcr.io/v2/${image}/manifests/${tag}"
+}
+
+# Confere se o arquivo existe no commit (repositório público, sem login).
+# Ex.: commit_has_file vickminari/aws-prototype <sha> docker-compose.app.yml
+commit_has_file() {
+  curl -fsS -o /dev/null "https://raw.githubusercontent.com/$1/$2/$3"
+}
