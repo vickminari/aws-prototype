@@ -4,7 +4,7 @@
 > **Equipe:** 5 integrantes (nomes e responsabilidades no `README.md`; tarefas nas [issues](https://github.com/vickminari/aws-prototype/issues)). Responsável pelo setup do repositório, pela conta AWS e pelo IAM: Victor.
 > **Prazos:** sprint 1 (1º protótipo: autenticação e perfil) entregue em 2026-11-16; **sprint 2** (2º protótipo: Sistema de Gerenciamento Multimídia, SGM) de **26/11 a 09/12/2026**, 14 dias corridos, com apresentação em 09/12. Ver seções 1.5 e 1.6 (com o resultado de cada sprint).
 > **Status deste documento:** fonte da verdade do projeto. Toda decisão nova ou alterada deve ser registrada aqui (seção 15) **no mesmo PR** que a implementa.
-> **Situação:** a sprint 1 foi conferida com o código, os scripts e os reports na revisão final (#25, 2026-11-15). A **sprint 2** foi conferida da mesma forma na revisão final (#90, 2026-12-08 e 2026-12-09): código, infraestrutura e deploy concluídos (#62–#87 e #107), mais as correções que o teste de carga motivou (#129 e #130) e a do upload de SVG (#131). O documento de testes e o checklist da sprint 2 estão em [`TESTES.md`](TESTES.md) e [`checklist_validacao.md`](checklist_validacao.md) (#89). O teste de carga (#88) e a validação em produção (#89) foram concluídos em 09/12 (resultados no `TESTES.md`). Continuam em aberto, marcados com o número da issue: apresentação (#91) e teardown (#26).
+> **Situação:** a sprint 1 foi conferida com o código, os scripts e os reports na revisão final (#25, 2026-11-15). A **sprint 2** foi conferida da mesma forma na revisão final (#90, 2026-12-08 e 2026-12-09): código, infraestrutura e deploy concluídos (#62–#87 e #107), mais as correções que o teste de carga motivou (#129 e #130) e a do upload de SVG (#131). O documento de testes e o checklist da sprint 2 estão em [`TESTES.md`](TESTES.md) e [`checklist_validacao.md`](checklist_validacao.md) (#89). O teste de carga (#88) e a validação em produção (#89) foram concluídos em 09/12 (resultados no `TESTES.md`). O roteiro da apresentação e o diagrama didático da arquitetura estão em [`apresentacao/`](apresentacao/roteiro_sprint2.md) (#91). Continua em aberto só o teardown (#26), depois da nota.
 
 ---
 
@@ -151,7 +151,7 @@ Nenhum plano B foi acionado: o RDS (report 04) e o S3 com a role da EC2 (reports
 | Transcodificação lenta | Vídeo de 1 min passando de 3 min | `-preset ultrafast`, vídeos curtos na demo e ação agendada com 1 worker ligado |
 | Internet ruim na apresentação | — | Prints dos reports e do checklist de validação |
 
-**Resultado (revisão final, #90):** todo o escopo obrigatório e o de decisão da equipe foi entregue, exceto o teardown por script (#26, depois da nota). O código ficou pronto dentro do feature freeze; a infraestrutura de escala atrasou: ALB, CloudFront, os dois ASGs, o deploy por instance refresh e o cutover entraram em 07–08/12 (#83–#87). Nenhum plano B foi acionado: o report 09 confirmou `t3.small` *unlimited* e `c7i-flex.large` no plano gratuito, a PoC da CloudFront funcionou com o cookie `__Host-` e o CSRF (#84) e o ASG do app ficou saudável na primeira tentativa (#85). Em aberto no fim da sprint: #91 e #26.
+**Resultado (revisão final, #90):** todo o escopo obrigatório e o de decisão da equipe foi entregue, exceto o teardown por script (#26, depois da nota). O código ficou pronto dentro do feature freeze; a infraestrutura de escala atrasou: ALB, CloudFront, os dois ASGs, o deploy por instance refresh e o cutover entraram em 07–08/12 (#83–#87). Nenhum plano B foi acionado: o report 09 confirmou `t3.small` *unlimited* e `c7i-flex.large` no plano gratuito, a PoC da CloudFront funcionou com o cookie `__Host-` e o CSRF (#84) e o ASG do app ficou saudável na primeira tentativa (#85). Em aberto no fim da sprint: o teardown (#26).
 
 **Depois do teste de carga (09/12):** na rampa até 300 usuários da #88 a API travou com a CPU ociosa e o ASG trocou a instância três vezes sem acrescentar nenhuma. Duas correções foram feitas e implantadas na mesma manhã: o deadlock entre o threadpool e o pool do banco (#129, ADR-038) e a escala por requisições, o health check mais tolerante e 2 processos da API por instância (#130, report 19, ADR-039). Com elas, a mesma rampa rodou sem falhas (49.488 requisições), e o grupo foi de 1 a 3 instâncias pelos alarmes de CPU e de requisições e voltou a 1 depois da carga (`TESTES.md`, #88). A validação manual (#89) encontrou o upload de SVG recusado, corrigido na #131.
 
@@ -466,7 +466,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   ├── report_18_deploy_proto2.md          # (sprint 2) #87
 │   │   ├── report_19_app_resiliencia.md        # (sprint 2) #130
 │   │   └── img/                  # prints (report_XX_descricao.png)
-│   └── apresentacao/             # roteiro.md (sprint 1, #27) e roteiro da sprint 2 (#91)
+│   └── apresentacao/             # roteiro.md (sprint 1, #27); roteiro_sprint2.md e arquitetura_sprint2.drawio (#91)
 ├── backend/
 │   ├── app/
 │   │   ├── main.py               # cria o app, registra routers e handlers de erro
@@ -1994,7 +1994,7 @@ O diário de bordo diário **não é adotado** (ADR-017). O registro do que cada
 - **Issues** atribuídas a cada responsável, com tarefas, dependências e critérios de aceite;
 - **Reports** em `docs/aws/`, com responsável e data no cabeçalho.
 
-O roteiro da apresentação e a tabela de contribuições ficam em [`apresentacao/roteiro.md`](apresentacao/roteiro.md) (#27 na sprint 1; #91 na sprint 2).
+O roteiro da apresentação e a tabela de contribuições ficam em [`apresentacao/roteiro.md`](apresentacao/roteiro.md) (#27, sprint 1) e [`apresentacao/roteiro_sprint2.md`](apresentacao/roteiro_sprint2.md) (#91, sprint 2).
 
 ---
 
