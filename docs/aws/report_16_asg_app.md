@@ -4,13 +4,13 @@
 |---|---|
 | Responsável | Jailson Zarur |
 | Issue | #85 |
-| Data | <!-- PREENCHER: AAAA-MM-DD da execução --> |
+| Data | 2026-12-08 |
 | Projeto (AWS Settings) | `proto-tes` |
 | Região | `us-east-2` (Ohio) |
 | Como foi criado | Script `infra/scripts/16_asg_app.sh` no CloudShell (seção 4) |
 | Script relacionado | `infra/scripts/16_asg_app.sh` (usa `00_env.sh` e `lib.sh`, com `PROJECT=proto2`); `infra/ec2/user-data-app.sh`, `infra/ec2/cloudwatch-agent.json` e `docker-compose.app.yml` |
 
-> **Estado deste report:** o script, o user data, o compose e a configuração do agente estão prontos e testados fora da AWS (seção 7.1). A execução no CloudShell, os IDs, as saídas e os prints entram nos trechos marcados com `PREENCHER`.
+> **Resultado:** criado em 2026-12-08. A aplicação abre por `https://d650hdzjflpz8.cloudfront.net`, servida pelo ASG, e o teste de escala por CPU levou o grupo de 1 a 3 instâncias e de volta a 1 (seção 7). **Pendente:** o gatilho de memória não foi demonstrado (a métrica e os alarmes existem; seções 7.5 e 10).
 
 ## 1. Objetivo
 
@@ -37,7 +37,7 @@ Com isso o endereço da CloudFront (report 15), que respondia 503 por falta de i
 | Imagens `ghcr.io/vickminari/aws-prototype-api:<sha>` e `-web:<sha>` | #65 | O script consulta o GHCR com o `IMAGE_TAG` |
 | Parâmetro `/proto2/prod/IMAGE_TAG` | #87 (atualizado pelo `18_deploy.sh`) | O script para se ele não existir |
 
-**`proto1-app` parada antes da primeira instância.** O RDS é compartilhado, e a primeira instância deste grupo aplica a migração da sprint 2 (`6a2396e933d3`). Se a `proto1-app` reiniciar depois disso, o Alembic dela não reconhece a revisão nova e o container entra em laço (ARQ §9.5, ADR-027). Por isso ela é parada antes de rodar o script; a PoC da CloudFront (`proto2-cdn-poc`) e o endereço `52-15-241-143.sslip.io` saem do ar junto. O resto do cutover (liberar o `proto1-eip` e remover a regra do `proto1-sg-web` no `proto1-sg-db`) fica no report 18 (#87), depois de a aplicação nova estar validada.
+**`proto1-app` parada antes da primeira instância.** O RDS é compartilhado, e a primeira instância deste grupo aplica a migração da sprint 2 (`6a2396e933d3`). Se a `proto1-app` reiniciar depois disso, o Alembic dela não reconhece a revisão nova e o container entra em laço (ARQ §9.5, ADR-027). Por isso ela é parada antes de rodar o script; a PoC da CloudFront (`proto2-cdn-poc`) e o endereço `52-15-241-143.sslip.io` saem do ar junto. Foi parada em 2026-12-08, antes do script (`i-0aef26cfc5b4bbb7f`; seção 4). O resto do cutover (liberar o `proto1-eip` e remover a regra do `proto1-sg-web` no `proto1-sg-db`) fica no report 18 (#87), depois de a aplicação nova estar validada.
 
 ```bash
 PROTO1_ID=$(aws ec2 describe-instances \
@@ -149,7 +149,7 @@ O log fica em `/var/log/proto2-user-data.log` e, pelo agente, em `/proto2/app` n
 No *target tracking* o Auto Scaling cria os alarmes sozinho e calcula quantas instâncias manter para a média ficar perto do alvo: com 1 instância a 100% de CPU, pede 2 (100 ÷ 80, arredondado para cima). Para cada política ele cria dois alarmes:
 
 - **alto:** a métrica acima de 80% por 3 minutos seguidos → cria instâncias (RNF-05);
-- **baixo:** a métrica abaixo de 72% (90% do alvo) por 15 minutos → remove uma. O scale-in é lento de propósito, para o grupo não ficar oscilando.
+- **baixo:** a métrica abaixo de 72% (90% do alvo) por 15 minutos → remove uma. O scale-in é lento de propósito, para o grupo não ficar oscilando. O próprio Auto Scaling recalcula esse limiar conforme a capacidade: durante o teste, com mais instâncias, o de CPU estava em 56% (seção 7.5).
 
 Com as duas políticas ativas, o grupo cresce se **qualquer uma** pedir e só encolhe quando **as duas** permitem. Foram mantidas separadas, e não uma métrica combinada, porque a ERS pede o gatilho em "CPU ou RAM acima de 80%".
 
@@ -157,10 +157,10 @@ Com as duas políticas ativas, o grupo cresce se **qualquer uma** pedir e só en
 
 | Ação | Quando (Brasília) | Efeito |
 |---|---|---|
-| `proto2-app-noite` | todo dia às 00:00 | mínimo 0, desejada 0 |
+| `proto2-app-noite` | todo dia às 02:00 | mínimo 0, desejada 0 |
 | `proto2-app-manha` | todo dia às 07:00 | mínimo 1, desejada 1 |
 
-O mínimo acompanha a desejada, senão o grupo voltaria a 1 sozinho. Com o grupo em 0 a CloudFront responde 503 (o ALB sem alvos). As horas mudam com `STOP_HOUR` e `START_HOUR`; `NIGHTLY_SCHEDULE=0` não cria as ações. Para escalar à mão, ver a seção 8.
+O mínimo acompanha a desejada, senão o grupo voltaria a 1 sozinho. Com o grupo em 0 a CloudFront responde 503 (o ALB sem alvos). O padrão do script é desligar às 00:00; nesta execução foi usado `STOP_HOUR=2`, para os testes da véspera da apresentação não serem interrompidos. As horas mudam com `STOP_HOUR` e `START_HOUR`; `NIGHTLY_SCHEDULE=0` não cria as ações. Para escalar à mão, ver a seção 8.
 
 ### Convenções
 
@@ -168,37 +168,77 @@ Recursos novos com prefixo `proto2-` e tags `Project=proto2` e `Owner` (ADR-019)
 
 ## 4. Passo a passo
 
-<!-- PREENCHER depois da execução: data, saídas e prints. Sugestão de prints:
-  report_16_asg_app_01_launch_template.png  (EC2 → Launch templates → proto2-lt-app → versão 1: tipo, créditos unlimited, IMDSv2, sem key pair)
-  report_16_asg_app_02_asg.png              (EC2 → Auto Scaling groups → proto2-asg-app → Details: 1/1/3, subnets, health check ELB)
-  report_16_asg_app_03_politicas.png        (aba Automatic scaling: as duas políticas e as ações agendadas)
-  report_16_asg_app_04_target_group.png     (EC2 → Target groups → proto2-tg-app → Targets: instância healthy)
-  report_16_asg_app_05_aplicacao.png        (navegador em https://d650hdzjflpz8.cloudfront.net, logado)
-  report_16_asg_app_06_memoria.png          (CloudWatch → Metrics → CWAgent → AutoScalingGroupName: mem_used_percent)
-  report_16_asg_app_07_session_manager.png  (Session Manager na instância, com docker compose ps)
-  report_16_asg_app_08_alarme_cpu.png       (CloudWatch → Alarms: TargetTracking-...-AlarmHigh em ALARM durante o stress-ng)
-  report_16_asg_app_09_atividades.png       (aba Activity: launch da segunda instância e, depois, o terminate)
-  report_16_asg_app_10_grafico.png          (CloudWatch: CPU média do grupo e GroupInServiceInstances no teste)
-  report_16_asg_app_11_logs.png             (CloudWatch Logs → /proto2/app: streams api/, web/ e user-data/)
--->
+Executado em 2026-12-08, das 20:00 às 20:45 (Brasília; 23:00 às 23:45 UTC), no CloudShell.
 
-Preparação no CloudShell: o repositório atualizado, o responsável, a `proto1-app` parada e o `IMAGE_TAG` (seção 2).
+**Preparação:** o repositório na `dev`, o responsável e o `IMAGE_TAG` com o commit do merge das issues #85 e #86 (seção 2). O parâmetro já existia, criado para os workers (report 17), e passou à versão 2.
 
 ```bash
 cd ~/aws-prototype && git fetch origin && git switch dev && git pull --ff-only
+git log -1 --format=%H
 export OWNER=Jailson AWS_PAGER=""
+aws ssm put-parameter --name /proto2/prod/IMAGE_TAG --overwrite \
+  --value d7145386f3b2a20dc390c7de3e1aea1ff70e5487
 aws ssm get-parameter --name /proto2/prod/IMAGE_TAG --with-decryption --query Parameter.Value --output text
 ```
 
-Execução (com `bash`, num processo separado: o `fail()` do `lib.sh` não encerra a sessão do CloudShell). O script espera até 10 min pela primeira instância saudável:
+```text
+d7145386f3b2a20dc390c7de3e1aea1ff70e5487
+{
+    "Version": 2,
+    "Tier": "Standard"
+}
+d7145386f3b2a20dc390c7de3e1aea1ff70e5487
+```
+
+**`proto1-app` parada** (comandos da seção 2):
+
+```text
+i-0aef26cfc5b4bbb7f
+"CurrentState": {"Code": 64, "Name": "stopping"}, "PreviousState": {"Code": 16, "Name": "running"}
+parada
+```
+
+**Execução** (com `bash`, num processo separado: o `fail()` do `lib.sh` não encerra a sessão do CloudShell). O script espera até 10 min pela primeira instância saudável; `STOP_HOUR=2` adia a ação da noite (seção 3):
 
 ```bash
-bash infra/scripts/16_asg_app.sh
+STOP_HOUR=2 bash infra/scripts/16_asg_app.sh
 ```
 
 ```text
-<!-- PREENCHER: saída dos blocos 0/7 a 6/7 -->
+==> 0/7 Localizando rede, SG, role, target group e IMAGE_TAG
+    VPC_ID=vpc-0e3944afb658f063f
+    SUBNET_PUBLIC_A_ID=subnet-020460f423e4aa900
+    SUBNET_PUBLIC_B_ID=subnet-030019050f42c15e0
+    SG_APP_ID=sg-08c0c7801bc208a53
+    TG_APP_ARN=arn:aws:elasticloadbalancing:us-east-2:490711050705:targetgroup/proto2-tg-app/4501e6a66fc351c1
+Região: us-east-2 · IMAGE_TAG: d7145386f3b2a20dc390c7de3e1aea1ff70e5487 · Owner: Jailson
+
+==> 1/7 Log group /proto2/app (retenção de 7 dias)
+
+==> 2/7 Launch template proto2-lt-app (t3.small, CPU unlimited)
+    LT_APP_ID=lt-0c7fe1b73c6f2c303
+
+==> 3/7 Auto Scaling group proto2-asg-app (mínimo 1, máximo 3)
+
+==> 4/7 Políticas proto2-app-cpu-80 e proto2-app-mem-80 (alvo 80%)
+
+==> 5/7 Ações agendadas (America/Sao_Paulo)
+    proto2-app-noite: 0 instâncias às 02:00 · proto2-app-manha: 1 instância às 07:00
+
+==> 6/7 Esperando a primeira instância ficar saudável no proto2-tg-app (até 10 min)
+    23:06:54  nenhuma instância registrada ainda
+    23:07:10  initial
+    23:07:25  initial
+    23:07:41  unhealthy
+    23:07:57  unhealthy
+    23:08:13  unhealthy
+    23:08:29  unhealthy
+    23:08:45  unhealthy
+    23:09:01  unhealthy
+    Instância saudável no proto2-tg-app
 ```
+
+O grupo foi criado às 23:06:48 UTC e a primeira instância ficou saudável no target group entre 23:09:01 e 23:09:17: cerca de **2 min 30 s** do lançamento ao tráfego, com o boot, o pull das imagens e a migração da sprint 2 no RDS. O `unhealthy` do meio é o health check do ALB respondendo antes de os containers subirem.
 
 ## 5. Equivalente via AWS CLI
 
@@ -224,19 +264,20 @@ Os IDs vão para `infra/.state/outputs.env` (`LT_APP_ID`, `TG_APP_ARN`, `SG_APP_
 
 ## 6. Recursos criados
 
-<!-- PREENCHER: IDs reais -->
-
 | Recurso | Nome | ID / ARN | Tags |
 |---|---|---|---|
-| Launch template | `proto2-lt-app` | `lt-...` | `Project=proto2`, `Owner=Jailson` |
+| Launch template | `proto2-lt-app` | `lt-0c7fe1b73c6f2c303` | `Project=proto2`, `Owner=Jailson` |
 | Auto Scaling group | `proto2-asg-app` | — | `Project=proto2`, `Owner=Jailson` |
 | Política de escala | `proto2-app-cpu-80` | ARN no `describe-policies` | — |
 | Política de escala | `proto2-app-mem-80` | ARN no `describe-policies` | — |
-| Alarmes do target tracking | `TargetTracking-proto2-asg-app-AlarmHigh-...` e `-AlarmLow-...` (2 por política) | criados e apagados pelo Auto Scaling | — |
-| Ações agendadas | `proto2-app-noite` e `proto2-app-manha` | — | — |
+| Alarmes do target tracking (CPU) | `TargetTracking-proto2-asg-app-AlarmHigh-fbcdce41-2b0e-46be-80c6-af9faf65f1ff` e `-AlarmLow-4437f316-bdb3-4384-afdc-215425fb428f` | criados e apagados pelo Auto Scaling | — |
+| Alarmes do target tracking (memória) | `TargetTracking-proto2-asg-app-AlarmHigh-dfb67310-811a-42a4-9d95-f278a7758a0a` e `-AlarmLow-70e3c5ab-d440-4280-8395-155f152fb247` | criados e apagados pelo Auto Scaling | — |
+| Ações agendadas | `proto2-app-noite` (02:00) e `proto2-app-manha` (07:00) | — | — |
 | Log group | `/proto2/app` (7 dias) | — | `Project=proto2`, `Owner=Jailson` |
 
-Nenhum recurso existente foi modificado. As instâncias (`proto2-app`) e os volumes (`proto2-app-root`) são criados e apagados pelo ASG. A `proto1-app` foi parada antes da execução (seção 2).
+Usados sem alteração: `proto2-sg-app` (`sg-08c0c7801bc208a53`), `proto2-tg-app` e a `proto2-app-role`. Modificado: o parâmetro `/proto2/prod/IMAGE_TAG` (versão 2, com o SHA `d7145386f3b2a20dc390c7de3e1aea1ff70e5487`).
+
+As instâncias (`proto2-app`) e os volumes (`proto2-app-root`) são criados e apagados pelo ASG; depois do teste de escala ficou a `i-0ae58b76f0c4ab58c`. A `proto1-app` (`i-0aef26cfc5b4bbb7f`) foi parada antes da execução (seção 2).
 
 ## 7. Verificação
 
@@ -257,14 +298,46 @@ Não foi possível testar fora da AWS: o user data inteiro (IMDS, role, Paramete
 Bloco 7/7 do script:
 
 ```text
-<!-- PREENCHER: tabelas do bloco 7/7 e a linha do /api/health pela CloudFront -->
+==> 7/7 Verificação
++----------+--------+--------------+-----------------+------+-------+------------------+
+| Desejada | Grace  | HealthCheck  | LaunchTemplate  | Max  |  Min  |      Nome        |
++----------+--------+--------------+-----------------+------+-------+------------------+
+|  1       |  300   |  ELB         |  proto2-lt-app  |  3   |  1    |  proto2-asg-app  |
++----------+--------+--------------+-----------------+------+-------+------------------+
++------------+------------+-----------------------+-----------+
+|     AZ     |  Estado    |       Instancia       |   Saude   |
++------------+------------+-----------------------+-----------+
+|  us-east-2a|  InService |  i-0c81c9fa935faa3c9  |  Healthy  |
++------------+------------+-----------------------+-----------+
++----------------------+-----------+--------+
+|         Alvo         |  Estado   | Porta  |
++----------------------+-----------+--------+
+|  i-0c81c9fa935faa3c9 |  healthy  |  80    |
++----------------------+-----------+--------+
++---------+-------+---------------------+-------------------------+
+| Alarmes | Alvo  |      Politica       |          Tipo           |
++---------+-------+---------------------+-------------------------+
+|  2      |  80.0 |  proto2-app-cpu-80  |  TargetTrackingScaling  |
+|  2      |  80.0 |  proto2-app-mem-80  |  TargetTrackingScaling  |
++---------+-------+---------------------+-------------------------+
++-------------------+-----------+---------------------+------+--------------+
+|       Acao        | Desejada  |        Fuso         | Min  | Recorrencia  |
++-------------------+-----------+---------------------+------+--------------+
+|  proto2-app-noite |  0        |  America/Sao_Paulo  |  0   |  0 2 * * *   |
+|  proto2-app-manha |  1        |  America/Sao_Paulo  |  1   |  0 7 * * *   |
++-------------------+-----------+---------------------+------+--------------+
+https://d650hdzjflpz8.cloudfront.net/api/health → HTTP 200 {"status":"ok","db":"ok"}
+
+==> Pronto. proto2-asg-app com 1 instância atrás do proto2-tg-app
 ```
+
+![proto2-tg-app: 1 alvo, a instância proto2-app i-0c81c9fa935faa3c9 na porta 80, Healthy](img/report_16_asg_app_01_target_group.png)
 
 **Aceite:** a aplicação abre por `https://d650hdzjflpz8.cloudfront.net`, servida pelo ASG. Cadastro, login, uma escrita (edição do perfil, que exige o CSRF) e logout pelo navegador.
 
-```text
-<!-- PREENCHER: resultado do teste pelo navegador + print 05 -->
-```
+Feito pelo navegador em 2026-12-08, pelo endereço da CloudFront: cadastro de uma conta nova, login, edição do perfil, envio de uma imagem e logout funcionaram. É também o login completo pela `proto2-cdn` que ficou pendente do report 15 (#84): o cookie de sessão e o CSRF funcionam no domínio novo, com a API atrás do ALB.
+
+![Aplicação aberta em d650hdzjflpz8.cloudfront.net/dashboard logo depois do cadastro: Meu Drive vazio e "Conta criada com sucesso!"](img/report_16_asg_app_02_aplicacao.png)
 
 ### 7.3 Session Manager sem porta 22
 
@@ -286,8 +359,15 @@ sudo systemctl is-active amazon-cloudwatch-agent
 ```
 
 ```text
-<!-- PREENCHER -->
+i-0c81c9fa935faa3c9     Online  Amazon Linux
+80      80      sg-06c2cf301fb1fdb9b
 ```
+
+A instância está `Online` no SSM, e o `proto2-sg-app` tem uma única regra de entrada: porta 80 a partir do `proto2-sg-alb` (`sg-06c2cf301fb1fdb9b`). Não há porta 22 nem key pair.
+
+Na sessão do Session Manager: o fim do log do user data (Docker 25.0.14, Compose v5.8.1, `api` e `web` saudáveis com as imagens do SHA `d7145386...`, `/api/health/live` → `{"status":"ok"}` e `user-data.done`), os dois containers `healthy` 5 min depois e o CloudWatch Agent `active`.
+
+![Session Manager na i-0c81c9fa935faa3c9: fim do log do user data, docker compose ps com api e web healthy e o agente active](img/report_16_asg_app_03_session_manager.png)
 
 ### 7.4 Métrica de memória no CloudWatch
 
@@ -303,11 +383,23 @@ aws cloudwatch describe-alarms --alarm-name-prefix TargetTracking-proto2-asg-app
   --query 'MetricAlarms[].[AlarmName,MetricName,Threshold,StateValue]' --output table
 ```
 
-Esperado: valores entre 20% e 50% com o app parado e quatro alarmes (alto e baixo de cada política). Os alarmes baixos ficam em ALARM com o grupo no mínimo, o que é normal: não há o que remover.
+Esperado: valores entre 20% e 50% com o app parado e quatro alarmes (alto e baixo de cada política). Os alarmes baixos começam em `INSUFFICIENT_DATA`, porque precisam de 15 minutos de dados; com o grupo no mínimo, não há o que remover de qualquer forma.
 
 ```text
-<!-- PREENCHER -->
+2026-12-08T23:09:00+00:00       24.54536156285159
+2026-12-08T23:10:00+00:00       24.40237291602741
+2026-12-08T23:11:00+00:00       24.38928096553135
+2026-12-08T23:12:00+00:00       24.805768640687326
+2026-12-08T23:13:00+00:00       24.58341004398077
++-------------------------------------------------------------------------------+-------------------+-------+---------------------+
+|  TargetTracking-proto2-asg-app-AlarmHigh-dfb67310-811a-42a4-9d95-f278a7758a0a |  mem_used_percent |  80.0 |  OK                 |
+|  TargetTracking-proto2-asg-app-AlarmHigh-fbcdce41-2b0e-46be-80c6-af9faf65f1ff |  CPUUtilization   |  80.0 |  OK                 |
+|  TargetTracking-proto2-asg-app-AlarmLow-4437f316-bdb3-4384-afdc-215425fb428f  |  CPUUtilization   |  72.0 |  INSUFFICIENT_DATA  |
+|  TargetTracking-proto2-asg-app-AlarmLow-70e3c5ab-d440-4280-8395-155f152fb247  |  mem_used_percent |  72.0 |  INSUFFICIENT_DATA  |
++-------------------------------------------------------------------------------+-------------------+-------+---------------------+
 ```
+
+A métrica chegou ao CloudWatch no mesmo minuto em que a instância ficou saudável (23:09). Com a aplicação parada, a instância usa cerca de **24,5%** dos 2 GB, longe dos 80% (ADR-028). O alarme alto de memória saiu de `INSUFFICIENT_DATA` para `OK`: ele lê a métrica do agente pela dimensão `AutoScalingGroupName`.
 
 ### 7.5 Teste de escala com `stress-ng`
 
@@ -327,7 +419,27 @@ aws autoscaling describe-scaling-activities --auto-scaling-group-name proto2-asg
   --max-items 3 --query 'Activities[].[StartTime,StatusCode,Description]' --output text
 ```
 
-Esperado: alarme alto de CPU em ALARM depois de 3 min acima de 80% → atividade *Launching a new EC2 instance* → segunda instância InService e `healthy` em menos de 5 min (RNF-05). Com a segunda instância ociosa, a média cai para perto de 50% e o grupo para em 2. Cerca de 15 min depois do fim do `stress-ng`, o alarme baixo remove uma instância e o grupo volta a 1.
+Esperado: alarme alto de CPU em ALARM depois de 3 min acima de 80% → atividade *Launching a new EC2 instance* → instância nova atendendo (RNF-05). Cerca de 15 min depois do fim do `stress-ng`, o alarme baixo remove as instâncias extras e o grupo volta a 1.
+
+Resultado em 2026-12-08 (horários em UTC, das atividades do ASG):
+
+| Horário | O que aconteceu |
+|---|---|
+| 23:19:42 | Alarme alto de CPU em ALARM (`CPUUtilization > 80 for 3 datapoints within 3 minutes`) → a política `proto2-app-cpu-80` muda a desejada de 1 para 2 |
+| 23:19:53 | Lançada a `i-0ae58b76f0c4ab58c`, 11 s depois do alarme; atividade concluída às 23:24:59, depois do warm-up de 300 s |
+| 23:25:42 | Alarme alto ainda em ALARM → desejada de 2 para 3; lançada a `i-0be2964b333933467` (concluída às 23:31:02) |
+| 23:41:18 | Alarme baixo de CPU em ALARM → desejada de 3 para 2; encerrada a `i-0c81c9fa935faa3c9` (a original, onde o `stress-ng` rodou) |
+| 23:42:18 | Alarme baixo ainda em ALARM → desejada de 2 para 1; encerrada a `i-0be2964b333933467` |
+
+O gatilho do **RNF-05** funcionou: o alarme é de 3 minutos acima de 80% e a instância nova foi lançada 11 s depois dele. O tempo exato até a instância nova ficar InService não foi medido neste teste (o da atividade, 5 min 5 s, inclui o warm-up de 300 s); a primeira instância do grupo levou 2 min 30 s do lançamento até ficar saudável no target group (seção 4). O horário de início do `stress-ng` também não foi anotado.
+
+O grupo foi a **3** instâncias, e não a 2: seis minutos depois do primeiro lançamento a média do grupo ainda estava acima de 80% e a política pediu mais uma (seção 10). O scale-in começou cerca de 15 min depois do fim do `stress-ng`, uma instância por minuto, e o grupo voltou a 1.
+
+![Alarmes do target tracking durante o teste: o alarme alto de CPU "In alarm" desde 23:19:42; o baixo de CPU com o limiar em 56](img/report_16_asg_app_04_alarme_cpu.png)
+
+![Atividades do proto2-asg-app: lançamento da i-0ae58b76f0c4ab58c pela política proto2-app-cpu-80, em "Waiting for instance warmup"](img/report_16_asg_app_05_atividade_scale_out.png)
+
+![Atividades do proto2-asg-app no fim do teste: três lançamentos (criação do grupo e dois pela política de CPU) e dois encerramentos pelo alarme baixo](img/report_16_asg_app_06_atividades.png)
 
 **Memória.** Com o grupo de volta a 1 instância:
 
@@ -340,9 +452,7 @@ aws ssm send-command --document-name AWS-RunShellScript \
 
 O `--vm-bytes 60%` soma-se ao uso de base da instância (seção 7.4); ajustar para o total passar de 80% sem chegar a 100%, onde o sistema começaria a matar processos.
 
-```text
-<!-- PREENCHER: horários (início, ALARM, launch, InService, fim, terminate) dos dois testes + prints 08 a 10 -->
-```
+**Resultado: não demonstrado.** Nesta execução nenhuma atividade de escala foi registrada pela política de memória, e a causa não foi determinada (seção 10). O que está verificado é o caminho até o alarme: a métrica chega ao CloudWatch com a dimensão do grupo e o alarme alto de memória a lê (seção 7.4).
 
 ### 7.6 Logs
 
@@ -355,8 +465,12 @@ aws logs tail /proto2/app --since 10m --log-stream-name-prefix api/
 Esperado: streams `api/<instância>`, `web/<instância>` e `user-data/<instância>`.
 
 ```text
-<!-- PREENCHER -->
+api/i-0ae58b76f0c4ab58c api/i-0be2964b333933467 api/i-0c81c9fa935faa3c9
+user-data/i-0ae58b76f0c4ab58c   user-data/i-0be2964b333933467   user-data/i-0c81c9fa935faa3c9
+web/i-0ae58b76f0c4ab58c web/i-0be2964b333933467 web/i-0c81c9fa935faa3c9
 ```
+
+As três instâncias que existiram no teste têm os três streams, inclusive as duas já encerradas: os logs sobreviveram às instâncias. A saída do `aws logs tail` não foi guardada.
 
 ## 8. Como conectar / integrar
 
@@ -382,7 +496,7 @@ Esperado: streams `api/<instância>`, `web/<instância>` e `user-data/<instânci
 
   # Recriar as ações (os mesmos comandos do bloco 5/7 do script)
   aws autoscaling put-scheduled-update-group-action --auto-scaling-group-name proto2-asg-app \
-    --scheduled-action-name proto2-app-noite --recurrence "0 0 * * *" \
+    --scheduled-action-name proto2-app-noite --recurrence "0 2 * * *" \
     --time-zone America/Sao_Paulo --min-size 0 --desired-capacity 0
   aws autoscaling put-scheduled-update-group-action --auto-scaling-group-name proto2-asg-app \
     --scheduled-action-name proto2-app-manha --recurrence "0 7 * * *" \
@@ -396,7 +510,7 @@ Esperado: streams `api/<instância>`, `web/<instância>` e `user-data/<instânci
 
 | Item | Preço de referência (`us-east-2`) | Uso previsto |
 |---|---|---|
-| `t3.small` | US$ 0,0208/h por instância | 1 instância, ~17 h por dia com a escala agendada: ~US$ 0,35/dia |
+| `t3.small` | US$ 0,0208/h por instância | 1 instância, 19 h por dia com a escala agendada: ~US$ 0,40/dia |
 | Excedente de CPU (*unlimited*) | US$ 0,05 por vCPU-hora acima da linha de base | Só no teste de carga e no `stress-ng`: centavos |
 | IPv4 público por instância | US$ 0,005/h | junto com as horas da instância |
 | EBS gp3 20 GB | US$ 0,08 por GB-mês | só enquanto a instância existe: ~US$ 0,05/dia |
@@ -410,11 +524,12 @@ O total cabe na estimativa da ARQ §13 (~US$ 5–10 para o app com escala agenda
 
 ## 10. Problemas encontrados e soluções
 
-<!-- PREENCHER com o que aparecer na execução -->
-
 | Problema | Solução |
 |---|---|
-| | |
+| No teste de CPU o grupo foi a 3 instâncias, e não a 2 como previsto | Não é erro: a política só soma instâncias enquanto a média do grupo está acima do alvo, e às 23:25:42 ela ainda estava. A instância nova não recebeu o `stress-ng` (o Run Command só alcança as instâncias que existem no envio); a causa provável é a média ter continuado alta enquanto a instância nova fazia o boot e ainda estava no warm-up de 300 s. Os valores de CPU do grupo nesse intervalo não foram guardados. O máximo de 3 limita esse efeito |
+| O gatilho de memória não disparou no teste da seção 7.5 | Causa não determinada. A conferir: o estado do comando (`aws ssm list-command-invocations --details`) e o pico de `mem_used_percent` no intervalo. Com 24,5% de uso de base, um valor fixo deixa a conta explícita: `--vm-bytes 1150M` leva a instância a cerca de 85% |
+| Os alarmes baixos apareceram em `INSUFFICIENT_DATA` logo depois da criação | Esperado: eles avaliam 15 minutos de dados. Passam a `OK` ou `ALARM` depois disso |
+| O limiar do alarme baixo de CPU mudou de 72 para 56 durante o teste | Esperado: o Auto Scaling recalcula o limiar do scale-in conforme a capacidade do grupo |
 
 ### Se a instância não ficar saudável
 
