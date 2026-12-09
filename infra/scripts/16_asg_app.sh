@@ -94,21 +94,6 @@ START_HOUR=$((10#${START_HOUR}))
 [ "${STOP_HOUR}" -le 23 ] && [ "${START_HOUR}" -le 23 ] \
   || fail "STOP_HOUR e START_HOUR devem ser horas inteiras de 0 a 23."
 
-# Confere, sem login, se a imagem tem a tag no GHCR (os pacotes são públicos, ADR-007).
-ghcr_has_tag() {
-  local image="$1" tag="$2" token
-  token="$(curl -fsS "https://ghcr.io/token?scope=repository:${image}:pull" \
-    | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')" || return 1
-  [ -n "${token}" ] || return 1
-  curl -fsS -o /dev/null \
-    -H "Authorization: Bearer ${token}" \
-    -H "Accept: application/vnd.oci.image.index.v1+json" \
-    -H "Accept: application/vnd.docker.distribution.manifest.list.v2+json" \
-    -H "Accept: application/vnd.oci.image.manifest.v1+json" \
-    -H "Accept: application/vnd.docker.distribution.manifest.v2+json" \
-    "https://ghcr.io/v2/${image}/manifests/${tag}"
-}
-
 # ---------------------------------------------------------------------------
 # 0. Recursos dos reports anteriores, versão a implantar e proteção contra execução dupla
 # ---------------------------------------------------------------------------
@@ -163,8 +148,7 @@ for image in api web; do
   ghcr_has_tag "${GITHUB_REPO}-${image}" "${IMAGE_TAG_VALUE}" \
     || fail "Não há imagem ${image} com a tag ${IMAGE_TAG_VALUE} no GHCR (report 16, seção 2)."
 done
-curl -fsS -o /dev/null \
-  "https://raw.githubusercontent.com/${GITHUB_REPO}/${IMAGE_TAG_VALUE}/${COMPOSE_FILE}" \
+commit_has_file "${GITHUB_REPO}" "${IMAGE_TAG_VALUE}" "${COMPOSE_FILE}" \
   || fail "O commit ${IMAGE_TAG_VALUE} não contém o ${COMPOSE_FILE} (report 16, seção 2)."
 
 if aws ec2 describe-launch-templates --launch-template-names "${LT_NAME}" >/dev/null 2>&1; then
