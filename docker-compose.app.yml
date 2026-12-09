@@ -8,8 +8,8 @@
 # substituir as variáveis deste arquivo). INSTANCE_ID é passado pelo user data.
 #
 # Sem certbot e sem a porta 443: o HTTPS termina na CloudFront, e o ALB fala HTTP com a
-# porta 80 da instância. Sem volume de certificado, o Nginx da imagem web sobe no modo
-# HTTP (40-https.sh), que é o que o health check do ALB exige (report 14).
+# porta 80 da instância. O Nginx da imagem web só tem o modo HTTP (#87), que é o que o
+# health check do ALB exige (report 14).
 
 # Logs no CloudWatch: a instância é efêmera e os logs sumiriam com ela (ARQ §8.19).
 # O grupo /proto2/app (retenção de 7 dias) é criado pelo 16_asg_app.sh; o Docker envia
