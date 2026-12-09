@@ -39,7 +39,7 @@ A apresentação é fluida e todos participam de todos os blocos. Os nomes indic
 - [ ] Ter à mão duas imagens: `foto.jpg` (até 2 MB) e `foto-grande.jpg` (mais de 2 MB).
 - [ ] Uma máquina só projeta tudo.
 - [ ] Abas abertas, nesta ordem:
-  1. GitHub: [README](../../README.md) e [ARQUITETURA §1.1](../ARQUITETURA.md#11-requisitos-da-especificação--como-foram-atendidos).
+  1. GitHub: [README](../../README.md) e [ARQUITETURA §1.1](../ARQUITETURA.md#11-requisitos-do-1º-protótipo--como-foram-atendidos).
   2. Aplicação: `https://52-15-241-143.sslip.io` numa **janela anônima** (sem sessão antiga).
   3. Console AWS (`us-east-2`): AWS Settings → Equipe, VPC, EC2, RDS, S3, IAM, Systems Manager.
   4. Editor com os arquivos da seção 6 abertos e terminal no repositório.
@@ -69,7 +69,7 @@ A demo vem antes da AWS de propósito: primeiro se vê que funciona, depois onde
 
 | Mostrar | Dizer |
 |---|---|
-| [ARQUITETURA §1.1](../ARQUITETURA.md#11-requisitos-da-especificação--como-foram-atendidos) (tabela requisito → solução) | O que a especificação pedia (A: login/logout, registro, dashboard, perfil; B: VPC, EC2, SG, rotas, IP público; C: repositório documentado) e que tudo foi entregue, mais RDS, S3, Parameter Store, HTTPS e CI |
+| [ARQUITETURA §1.1](../ARQUITETURA.md#11-requisitos-do-1º-protótipo--como-foram-atendidos) (tabela requisito → solução) | O que a especificação pedia (A: login/logout, registro, dashboard, perfil; B: VPC, EC2, SG, rotas, IP público; C: repositório documentado) e que tudo foi entregue, mais RDS, S3, Parameter Store, HTTPS e CI |
 | Diagrama do [README](../../README.md#arquitetura) | Caminho de uma requisição: navegador → Elastic IP → EC2 (Nginx + React, FastAPI) na subnet pública → RDS na subnet privada; foto no S3 privado; segredos no Parameter Store |
 | Lista de issues/PRs no GitHub (sem abrir nenhum) | Como a equipe trabalhou: uma issue = uma branch = um PR revisado; TDD no backend; CI em todo PR; cada recurso AWS com report + script. A pergunta "o que cada um fez" é respondida no fim |
 
@@ -125,7 +125,7 @@ Segue o caminho de uma requisição, de fora para dentro. Cada um mostra o próp
 | 1 | José Victor | AWS Settings → **Equipe** → Membros; Billing → **Budgets** | 5 membros, cada um com o próprio login (sem IAM users nem access keys); `proto1-budget` (US$ 10/mês, alertas em 50%, 80% e 100%); região `us-east-2` fixa (ADR-008) | [00](../aws/report_00_conta_equipe_custos.md) |
 | 2 | Gabriel | VPC → Your VPCs → `proto1-vpc` → aba **Resource map**; depois Route tables | 2 subnets públicas e 2 privadas em 2 AZs; `proto1-rt-public` com `0.0.0.0/0 → proto1-igw`; `proto1-rt-private` só com `local` + endpoint do S3 (o banco não tem saída para a internet). **Especificação B: VPC e tabela de rotas** | [01](../aws/report_01_vpc_rede.md) |
 | 3 | Thalys | EC2 → Security Groups → `proto1-sg-web` e `proto1-sg-db` → Inbound rules | Web: 80 e 443 da internet, **sem porta 22**; DB: 5432 **só a partir do `proto1-sg-web`** (referência a SG, não IP). **Especificação B: grupos de segurança** | [02](../aws/report_02_security_groups.md) |
-| 4 | Jailson | EC2 → Instances → `proto1-app` (detalhes); Elastic IPs → `proto1-eip`; **Conectar → Session Manager** | `t3.micro` na subnet pública A, role `proto1-ec2-role`, Elastic IP `52.15.241.143` associado. **Especificação B: EC2 e IP público**. No terminal: `sudo docker ps --format 'table {{.Names}}\t{{.Status}}'` (web, api e certbot). Explicar o `deploy.sh` pelo diagrama da [ARQUITETURA §2.3](../ARQUITETURA.md#23-fluxo-do-deploy): `git pull` → `.env` do Parameter Store → `docker compose up --build` → teste do health. Não rodar o deploy (leva minutos) | [06](../aws/report_06_ec2_elastic_ip.md), [07](../aws/report_07_deploy.md) |
+| 4 | Jailson | EC2 → Instances → `proto1-app` (detalhes); Elastic IPs → `proto1-eip`; **Conectar → Session Manager** | `t3.micro` na subnet pública A, role `proto1-ec2-role`, Elastic IP `52.15.241.143` associado. **Especificação B: EC2 e IP público**. No terminal: `sudo docker ps --format 'table {{.Names}}\t{{.Status}}'` (web, api e certbot). Explicar o `deploy.sh` pelo diagrama da [ARQUITETURA §9.2](../ARQUITETURA.md#92-deploy-da-sprint-1-registro): `git pull` → `.env` do Parameter Store → `docker compose up --build` → teste do health. Não rodar o deploy (leva minutos) | [06](../aws/report_06_ec2_elastic_ip.md), [07](../aws/report_07_deploy.md) |
 | 5 | José Victor | RDS → Databases → `proto1-db` → Connectivity & security | PostgreSQL 16, **Publicly accessible: No**, subnet group das subnets privadas, SG `proto1-sg-db`. Prova de que a EC2 fala com ele: aba da aplicação em `/api/health` → `"db":"ok"` | [04](../aws/report_04_rds.md) |
 | 6 | Pedro | S3 → `proto1-avatars-…` → Permissions e Objects; IAM → Roles → `proto1-ec2-role`; Systems Manager → Parameter Store | Bucket com *Block all public access*; em `avatars/` (ordenar por data) a **foto enviada na demo**; abrir a URL do objeto → *AccessDenied* (a aplicação usa URL pré-assinada de 1 h). Role: policy inline `proto1-ec2-app` com S3 só em `avatars/*` e leitura de `/proto1/*` (privilégio mínimo, sem chaves na EC2). Parameter Store: nomes `/proto1/prod/*` do tipo `SecureString`, **sem mostrar valores** | [03](../aws/report_03_s3_iam_role.md), [05](../aws/report_05_ssm_parameters.md) |
 
