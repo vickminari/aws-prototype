@@ -1,5 +1,16 @@
-# Desenvolvimento local (ARQ §9.1). Produção usa docker-compose.prod.yml (issue #23).
+# Desenvolvimento local (ARQ §9.1). Produção usa docker-compose.app.yml e
+# docker-compose.worker.yml, nas instâncias dos ASGs (#85 e #86).
 #   docker compose up --build   → API em http://localhost:8000/api/docs
+# Fila no ElasticMQ (ARQ §5.10). As credenciais são fictícias: o ElasticMQ não as confere,
+# mas o boto3 exige alguma para assinar as requisições. O boto3 também lê
+# AWS_ENDPOINT_URL sozinho, então nestes containers todo cliente AWS vai para o ElasticMQ.
+x-queue-env: &queue-env
+  QUEUE_BACKEND: sqs
+  SQS_QUEUE_URL: http://elasticmq:9324/000000000000/proto2-media-jobs
+  AWS_ENDPOINT_URL: http://elasticmq:9324
+  AWS_ACCESS_KEY_ID: dev
+  AWS_SECRET_ACCESS_KEY: dev
+
 services:
   db:
     image: postgres:16
@@ -19,21 +30,63 @@ services:
       retries: 10
 
   api:
-    build: ./backend
+    build:
+      context: ./backend
+      target: api
     env_file:
       - path: ./backend/.env
         required: false
     environment:
+      <<: *queue-env
       DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
     ports:
       - "8000:8000"
     volumes:
       # Hot reload: o código local substitui o da imagem
       - ./backend/app:/app/app
+      # Storage local compartilhado com o worker (STORAGE_BACKEND=local)
+      - media:/app/media
     command: ["--reload"]
     depends_on:
       db:
         condition: service_healthy
+      elasticmq:
+        condition: service_started
+
+  # Fila SQS local: proto2-media-jobs e a DLQ, declaradas em infra/dev/elasticmq.conf.
+  # A porta 9324 é a API do SQS (inspecionar mensagens: backend/README.md)
+  elasticmq:
+    image: softwaremill/elasticmq-native:1.7.1
+    ports:
+      - "9324:9324"
+    volumes:
+      - ./infra/dev/elasticmq.conf:/opt/elasticmq.conf:ro
+
+  # Worker (#72): consome a proto2-media-jobs e processa vídeo e áudio com FFmpeg.
+  # Sem hot reload: depois de mudar o código, docker compose up -d --build worker
+  worker:
+    build:
+      context: ./backend
+      target: worker
+    # Parado no long polling, o worker só vê o SIGTERM quando o receive volta (até 20 s);
+    # com job em andamento, devolve a mensagem e sai na hora (ARQ §5.10)
+    stop_grace_period: 30s
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      <<: *queue-env
+      DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
+      # Só a API aplica migrações (ADR-027)
+      RUN_MIGRATIONS: "0"
+    volumes:
+      - media:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+      elasticmq:
+        condition: service_started
 
 volumes:
   pgdata:
+  media:

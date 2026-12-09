@@ -46,19 +46,10 @@ Os testes ficam ao lado do arquivo testado (`Componente.test.tsx`) e rodam em js
 ### Imagem de produção
 
 ```bash
-docker build -t proto1-web ./frontend
+docker build -t aws-prototype-web ./frontend
 ```
 
-O [`Dockerfile`](Dockerfile) é multi-stage: `node` gera o `dist/` e `nginx:alpine` serve os arquivos. As configurações do Nginx ficam em [`nginx/`](nginx/):
-
-| Arquivo                                                                             | Papel                                                                                                                                                                                                                                     |
-| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`app.conf`](nginx/app.conf)                                                        | Comum aos dois modos: devolve o `index.html` para qualquer rota da SPA, encaminha `/api/` para `http://api:8000` (serviço `api` do Docker Compose), limita o upload a 3 MB, comprime JS/CSS/JSON com gzip e envia os headers de segurança |
-| [`http.conf`](nginx/http.conf)                                                      | **Sem certificado**: a aplicação inteira por HTTP, mais o desafio do Let's Encrypt                                                                                                                                                        |
-| [`https.conf`](nginx/https.conf) + [`http-redirect.conf`](nginx/http-redirect.conf) | **Com certificado**: HTTPS na 443 (HTTP/2, HSTS) e o HTTP redirecionando para HTTPS, exceto o desafio do Let's Encrypt e o `/api/health`                                                                                                  |
-| [`40-https.sh`](nginx/40-https.sh)                                                  | Roda a cada início do container e ativa um modo ou o outro, conforme exista `/etc/letsencrypt/live/proto1/fullchain.pem`                                                                                                                  |
-
-O certificado é emitido pelo [`infra/ec2/deploy.sh`](../infra/ec2/deploy.sh) e renovado pelo serviço `certbot` do `docker-compose.prod.yml` (#23). Fora do Compose o nome `api` não existe, então o container sozinho não sobe.
+O [`Dockerfile`](Dockerfile) é multi-stage: `node` gera o `dist/` e `nginx:alpine` serve os arquivos com [`nginx/default.conf`](nginx/default.conf): só HTTP na porta 80, `index.html` para qualquer rota da SPA, `/api/` encaminhado para `http://api:8000` (serviço `api` do Docker Compose) com `X-Forwarded-Proto: https`, upload limitado a 3 MB, gzip e headers de segurança. O HTTPS termina na CloudFront (ADR-020); o modo com certificado do Let's Encrypt da sprint 1 saiu na #87. Fora do Compose o nome `api` não existe, então o container sozinho não sobe.
 
 ## Estrutura de pastas
 
@@ -70,14 +61,16 @@ src/
 ├── routes/               router.tsx (rotas), ProtectedRoute e PublicOnlyRoute
 ├── pages/                Uma página por rota
 ├── layouts/              AuthLayout (login/cadastro) e DashboardLayout (sidebar + topbar)
-├── components/ui/        Componentes visuais base: Button, Input, Card, Spinner, Avatar
+├── components/ui/        Componentes visuais base: Button, Input, Card, Spinner, Avatar e ConfirmDialog
 ├── components/           ThemeToggle (switch de tema), PageLoader e PlaceholderPage
 ├── components/forms/     FormField (label, ajuda e erro para controles que não são o Input) e PasswordRules
 ├── components/profile/   AvatarUploader (foto de perfil) e ProfileForm (dados do perfil)
+├── components/drive/     Meu Drive: FileGrid, FileCard, StatusBadge, MediaTypeIcon e EmptyState
+├── components/file/      Visualização do arquivo: FilePreview, FileProperties, FileEditForm e TagInput
 ├── contexts/             AuthContext.tsx (AuthProvider: mantém a sessão)
-├── hooks/                useAuth (hook, tipo e contexto da sessão) e useTheme (tema claro/escuro)
+├── hooks/                useAuth (hook, tipo e contexto da sessão), useTheme (tema claro/escuro), useFiles (lista do Drive + polling) e useFileDetail (detalhe do arquivo + polling)
 ├── services/             Chamadas HTTP: api.ts (axios + CSRF + 401), authService, userService
-├── schemas/              Schemas Zod dos formulários (authSchemas.ts, profileSchemas.ts)
+├── schemas/              Schemas Zod dos formulários (authSchemas.ts, profileSchemas.ts, fileSchemas.ts)
 ├── types/                Tipos espelhando os schemas da API (user.ts)
 ├── utils/                Funções puras: apiError.ts (lê erros da API) e formatDate.ts (datas)
 └── test/                 Configuração e utilitários dos testes (setup.ts, auth.ts, apiError.ts)
@@ -85,21 +78,42 @@ src/
 
 ### Rotas (ARQ §7.3)
 
-| Rota                  | Acesso       | Página                   | Issue que implementa |
-| --------------------- | ------------ | ------------------------ | -------------------- |
-| `/login`              | só deslogado | `LoginPage`              | #13                  |
-| `/register`           | só deslogado | `RegisterPage`           | #13                  |
-| `/dashboard`          | protegida    | `DashboardHomePage`      | #14                  |
-| `/dashboard/profile`  | protegida    | `ProfilePage`            | #15                  |
-| `/dashboard/password` | protegida    | `ChangePasswordPage`     | #16                  |
-| `/`                   | —            | `/dashboard` ou `/login` | #12                  |
-| `*`                   | —            | `NotFoundPage`           | #14                  |
+| Rota                   | Acesso       | Página                   | Issue que implementa |
+| ---------------------- | ------------ | ------------------------ | -------------------- |
+| `/login`               | só deslogado | `LoginPage`              | #13                  |
+| `/register`            | só deslogado | `RegisterPage`           | #13                  |
+| `/dashboard`           | protegida    | `DrivePage` (Meu Drive)  | #75                  |
+| `/dashboard/files/:id` | protegida    | `FileViewPage`           | #77                  |
+| `/dashboard/profile`   | protegida    | `ProfilePage`            | #15                  |
+| `/dashboard/password`  | protegida    | `ChangePasswordPage`     | #16                  |
+| `/`                    | —            | `/dashboard` ou `/login` | #12                  |
+| `*`                    | —            | `NotFoundPage`           | #14                  |
 
 Rotas "só deslogado" ficam dentro de `PublicOnlyRoute` (com sessão → `/dashboard`); rotas protegidas, dentro de `ProtectedRoute` (sem sessão → `/login`). Nova página do dashboard? Adicione-a nos `children` do `DashboardLayout` em [`router.tsx`](src/routes/router.tsx): ela já aparece com a sidebar e a topbar.
 
 ### Dashboard
 
 O [`DashboardLayout`](src/layouts/DashboardLayout.tsx) envolve as rotas `/dashboard/*`: sidebar com **Início**, **Meu perfil**, **Alterar senha** e **Sair** (item da rota atual destacado), topbar com avatar e nome, e o conteúdo da página no `<Outlet />`. No celular a sidebar vira um menu aberto pelo botão da topbar. **Sair** chama `logout()` e só volta para `/login` se o servidor confirmar; em falha de rede mostra um toast e mantém a sessão. Cada página do dashboard tem o próprio `<h1>` e não precisa de `<main>` nem de fundo: o layout já fornece.
+
+### Meu Drive
+
+A [`DrivePage`](src/pages/DrivePage.tsx) lista os arquivos do usuário em cartões (miniatura, ou ícone no áudio; nome, tamanho, data e duração). Os filtros vêm da URL: `?type=image|audio|video` (sidebar) e `?q=` (busca da topbar), combináveis; o seletor **Ordenar por** troca entre recentes, nome e tamanho. A lista vem do hook [`useFiles`](src/hooks/useFiles.ts), que:
+
+- busca páginas de 24 (`PAGE_SIZE`) e junta a próxima no **Carregar mais**;
+- enquanto algum item estiver `queued`/`processing` (selo "Processando"), busca de novo as páginas carregadas a cada 5 s (`POLL_INTERVAL_MS`), menos com a aba oculta, e para quando todos ficam `ready` ou `failed` (selo "Falhou").
+
+Trocar filtro, busca ou ordem recomeça a lista (a página troca a `key` do componente da lista). Durações usam `formatDuration(segundos)` de [`utils/formatDuration.ts`](src/utils/formatDuration.ts) (ex.: `65` → `"1:05"`).
+
+### Visualização do arquivo
+
+A [`FileViewPage`](src/pages/FileViewPage.tsx) (`/dashboard/files/:id`) mostra:
+
+- a prévia (`FilePreview`): imagem em `<img>` (SVG também), áudio em `<audio controls>` e vídeo num `<video>` provisório na `default_variant`, que a #78 troca pelo `VideoPlayer`; ou o aviso de "Processando…" / falha (motivo pelo `error_code`);
+- as propriedades de cada tipo (`FileProperties`), com unidades de [`utils/formatMedia.ts`](src/utils/formatMedia.ts) (kbps, kHz, fps, mono/estéreo);
+- a edição (`FileEditForm`, RHF + Zod de [`schemas/fileSchemas.ts`](src/schemas/fileSchemas.ts)): nome, descrição, tags em chips (`TagInput`, até 10) e gênero (só áudio e vídeo); envia só os campos alterados;
+- **Baixar** (`download_url`, com o nome original) e **Excluir** (`ConfirmDialog`; depois atualiza a cota e volta ao Drive).
+
+O detalhe vem do hook [`useFileDetail`](src/hooks/useFileDetail.ts): enquanto o arquivo está `queued`/`processing`, ele busca de novo a cada 5 s (fora com a aba oculta) e para em `ready` ou `failed`. Essa atualização automática é um item da #78 feito na #77; o player pode usar o mesmo hook.
 
 Datas da API chegam em UTC; exiba com `formatDate(iso)` de [`utils/formatDate.ts`](src/utils/formatDate.ts), que usa o fuso `America/Fortaleza` (ex.: `"7 de novembro de 2026"`).
 

@@ -1,0 +1,74 @@
+# Instâncias do ASG do app, proto2-asg-app (ARQ §8.17 e §9.1, #85).
+# Sobe pelo infra/ec2/user-data-app.sh, em /opt/proto2:
+#   docker compose -f docker-compose.app.yml pull && ... up -d --wait
+#
+# Sem build: as imagens vêm do GHCR com a tag = SHA do commit (ADR-025). IMAGE_TAG,
+# AWS_REGION e o resto da configuração vêm do .env na raiz do repositório, gerado pelo
+# infra/ec2/load-env.sh a partir de /proto2/prod/ (o Compose também lê o .env para
+# substituir as variáveis deste arquivo). INSTANCE_ID é passado pelo user data.
+#
+# Sem certbot e sem a porta 443: o HTTPS termina na CloudFront, e o ALB fala HTTP com a
+# porta 80 da instância. O Nginx da imagem web só tem o modo HTTP (#87), que é o que o
+# health check do ALB exige (report 14).
+
+# Logs no CloudWatch: a instância é efêmera e os logs sumiriam com ela (ARQ §8.19).
+# O grupo /proto2/app (retenção de 7 dias) é criado pelo 16_asg_app.sh; o Docker envia
+# com as credenciais da proto2-app-role (CloudWatchAgentServerPolicy). Um stream por
+# container e por instância: api/i-0abc... e web/i-0abc...
+x-logging-options: &logging-options
+  awslogs-region: ${AWS_REGION:-us-east-2}
+  awslogs-group: /proto2/app
+
+services:
+  api:
+    image: ghcr.io/vickminari/aws-prototype-api:${IMAGE_TAG:?IMAGE_TAG ausente no .env (/proto2/prod/IMAGE_TAG)}
+    env_file: .env
+    environment:
+      # Fixo aqui para o .env não conseguir desligar as validações de produção
+      ENVIRONMENT: prod
+      # A API aplica as migrações ao iniciar; o worker usa 0 (ADR-027). Com várias
+      # instâncias subindo juntas, o advisory lock do Alembic deixa uma migrar por vez.
+      RUN_MIGRATIONS: "1"
+    restart: unless-stopped
+    # /api/health/live não consulta o banco, como o health check do ALB (ADR-027): uma
+    # oscilação do RDS não marca o container como doente. A imagem python:slim não tem curl.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health/live', timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      # Folga para as migrações, que rodam antes de o Uvicorn abrir a porta
+      start_period: 60s
+    logging:
+      driver: awslogs
+      options:
+        <<: *logging-options
+        awslogs-stream: api/${INSTANCE_ID:-app}
+
+  web:
+    image: ghcr.io/vickminari/aws-prototype-web:${IMAGE_TAG:?IMAGE_TAG ausente no .env (/proto2/prod/IMAGE_TAG)}
+    ports:
+      # Só o proto2-sg-alb alcança esta porta (report 13)
+      - "80:80"
+    restart: unless-stopped
+    healthcheck:
+      # O mesmo caminho que o ALB testa, passando pelo Nginx e pelo proxy até a API.
+      # 127.0.0.1: o Nginx escuta só IPv4 e "localhost" pode resolver para ::1
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/api/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      api:
+        condition: service_healthy
+        # O Nginx resolve "api" só ao iniciar: reinicia junto quando a API é recriada
+        restart: true
+    logging:
+      driver: awslogs
+      options:
+        <<: *logging-options
+        awslogs-stream: web/${INSTANCE_ID:-app}

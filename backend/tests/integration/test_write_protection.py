@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from app.models import RevokedToken, User
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+CSRF_EXEMPT_WRITES = {("POST", "/api/files/_local-upload")}
 KNOWN_WRITES = {
     ("POST", "/api/auth/register"),
     ("POST", "/api/auth/login"),
@@ -14,16 +15,18 @@ KNOWN_WRITES = {
     ("PUT", "/api/users/me/password"),
     ("POST", "/api/users/me/avatar"),
     ("DELETE", "/api/users/me/avatar"),
+    ("POST", "/api/files/uploads"),
+    ("POST", "/api/files/{file_id}/complete"),
 }
 
 
 def write_routes(app):
-    """Lista as escritas pelo OpenAPI; `app.routes` não expõe routers incluídos nesta versão."""
+    """Lista as escritas protegidas por CSRF, exceto o upload local assinado."""
     return sorted(
         (method.upper(), path)
         for path, operations in app.openapi()["paths"].items()
         for method in operations
-        if method.upper() not in SAFE_METHODS
+        if method.upper() not in SAFE_METHODS and (method.upper(), path) not in CSRF_EXEMPT_WRITES
     )
 
 
@@ -56,6 +59,7 @@ def test_every_write_route_rejects_invalid_csrf_without_side_effects(
         logged_client.headers["Origin"] = "https://evil.example.com"
 
     for method, path in write_routes(app):
+        path = path.replace("{file_id}", "00000000-0000-0000-0000-000000000001")
         assert "{" not in path, f"Inclua valores de exemplo para {path}"
         response = logged_client.request(method, path)
 

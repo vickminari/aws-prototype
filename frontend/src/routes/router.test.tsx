@@ -1,9 +1,14 @@
 import { render, screen } from '@testing-library/react'
 import { RouterProvider, createMemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AuthContext } from '../hooks/useAuth.ts'
 import { fakeUser, makeAuthValue } from '../test/auth.ts'
 import { routes } from './router.tsx'
+
+vi.mock('../services/mediaService.ts', () => ({
+  getStorageUsage: vi.fn().mockResolvedValue({ used_bytes: 0, quota_bytes: 104857600 }),
+  listFiles: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, page_size: 24 }),
+}))
 
 describe('router', () => {
   it('renderiza a página de login em /login', () => {
@@ -41,6 +46,6 @@ describe('router', () => {
     )
 
     expect(screen.getByRole('navigation', { name: 'Menu principal' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Olá, Maria!' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Meu Drive' })).toBeInTheDocument()
   })
 })

@@ -142,18 +142,36 @@ Os testes do backend não precisam de PostgreSQL (SQLite em memória). Resultado
 
 O CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) roda os mesmos comandos em todo PR e em todo push na `main` e na `dev`, nos jobs **Backend** e **Frontend**. O backend foi feito com TDD: em cada funcionalidade, os commits `test(...)` vêm antes dos `feat(...)` ([§6](docs/ARQUITETURA.md#6-estratégia-de-testes-tdd-simplificado)).
 
-## Deploy na AWS
+### Imagens Docker (GHCR)
 
-A infraestrutura foi criada com os scripts AWS CLI de [`infra/scripts/`](infra/scripts/) (executados no CloudShell) ou pelo console, sempre documentada nos reports abaixo. A aplicação roda na EC2 com o [`docker-compose.prod.yml`](docker-compose.prod.yml): containers `web` (Nginx + React), `api` (FastAPI) e `certbot` (renovação do certificado).
+Cada push na `main` ou na `dev` também roda o workflow [`images.yml`](.github/workflows/images.yml), que publica três imagens públicas no GitHub Container Registry (ADR-025). Antes de publicar, ele roda cada imagem e faz um smoke test ([`smoke-test.sh`](.github/scripts/smoke-test.sh), #107); se uma falhar, nenhuma é publicada. Nos PRs roda só o smoke test. As imagens aparecem em **Packages**, na página do repositório:
 
-Para atualizar a produção depois de um merge na `main`, abra um terminal na EC2 pelo **Session Manager** (console → EC2 → `proto1-app` → Conectar) e rode:
+| Imagem | Origem |
+|---|---|
+| `ghcr.io/vickminari/aws-prototype-api` | `backend/Dockerfile`, target `api` |
+| `ghcr.io/vickminari/aws-prototype-worker` | `backend/Dockerfile`, target `worker` (API + FFmpeg) |
+| `ghcr.io/vickminari/aws-prototype-web` | `frontend/Dockerfile` |
+
+A tag é o **SHA completo do commit** (ex.: `ghcr.io/vickminari/aws-prototype-api:<sha>`); a tag `dev` ou `main` aponta para a última imagem da branch, só para consulta. O pull não precisa de login:
 
 ```bash
-sudo -i
-cd /opt/proto1 && ./infra/ec2/deploy.sh
+docker pull ghcr.io/vickminari/aws-prototype-api:$(git rev-parse origin/dev)
 ```
 
-O [`deploy.sh`](infra/ec2/deploy.sh) atualiza o código, gera o `.env` a partir do Parameter Store ([`load-env.sh`](infra/ec2/load-env.sh)), reconstrói e sobe os containers, emite o certificado HTTPS no primeiro deploy e testa o `/api/health` por HTTP e HTTPS. Passo a passo, verificações e troubleshooting: [report 07](docs/aws/report_07_deploy.md).
+**Qual SHA está implantado:** é o valor do parâmetro `/proto2/prod/IMAGE_TAG`, que o deploy grava (#87): `aws ssm get-parameter --name /proto2/prod/IMAGE_TAG --query Parameter.Value --output text` no CloudShell. Para ver o commit: `git show <sha>`.
+
+## Deploy na AWS
+
+A infraestrutura foi criada com os scripts AWS CLI de [`infra/scripts/`](infra/scripts/) (executados no CloudShell) ou pelo console, sempre documentada nos reports abaixo. Na sprint 2 a aplicação roda em instâncias de Auto Scaling atrás da CloudFront e do ALB, com as imagens do GHCR (`docker-compose.app.yml` e `docker-compose.worker.yml`); nada é construído nas máquinas.
+
+O deploy não é automático: um merge só publica as imagens com a tag = SHA do commit. Para colocar uma versão no ar, no **CloudShell**, na raiz do repositório:
+
+```bash
+export OWNER=SeuNome
+IMAGE_TAG=<sha completo> bash infra/scripts/18_deploy.sh
+```
+
+O [`18_deploy.sh`](infra/scripts/18_deploy.sh) confere as imagens e as migrações, grava o SHA em `/proto2/prod/IMAGE_TAG` e troca as instâncias dos dois grupos por *instance refresh*, sem tirar o site do ar. Rollback é o mesmo comando com o SHA anterior. Passo a passo e troubleshooting: [report 18](docs/aws/report_18_deploy_proto2.md). O deploy da sprint 1 (`deploy.sh` na `proto1-app`) foi aposentado no cutover (#87) e está registrado no [report 07](docs/aws/report_07_deploy.md).
 
 ## Reports da AWS
 
@@ -168,7 +186,7 @@ Cada recurso tem um report com objetivo, decisões, passo a passo, script equiva
 | [04](docs/aws/report_04_rds.md) | RDS PostgreSQL | [`04_rds.sh`](infra/scripts/04_rds.sh) | #20 | José Victor |
 | [05](docs/aws/report_05_ssm_parameters.md) | Segredos no Parameter Store | [`05_ssm_parameters.sh`](infra/scripts/05_ssm_parameters.sh) | #21 | Pedro Emanuel |
 | [06](docs/aws/report_06_ec2_elastic_ip.md) | EC2, Elastic IP e Session Manager | [`06_ec2.sh`](infra/scripts/06_ec2.sh) | #22 | Jailson Zarur |
-| [07](docs/aws/report_07_deploy.md) | Deploy em produção, HTTPS e atualização | [`deploy.sh`](infra/ec2/deploy.sh) | #23 | Jailson Zarur |
+| [07](docs/aws/report_07_deploy.md) | Deploy em produção, HTTPS e atualização | `deploy.sh` (removido no cutover, #87) | #23 | Jailson Zarur |
 | 08 | Teardown e custos | — | #26 | Gabriel Lopes (em andamento) |
 
 A validação do fluxo completo em produção (cadastro, foto, perfil, senha, logout) está no [checklist de validação](docs/checklist_validacao.md) (#24, Pedro Emanuel).

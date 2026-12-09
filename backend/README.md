@@ -1,11 +1,11 @@
 # Backend — API FastAPI
 
-API do protótipo: cadastro, login com JWT e perfil de usuário. Python 3.12, FastAPI, SQLAlchemy 2, Pydantic v2.
+API do protótipo: cadastro, login com JWT, perfil de usuário e fluxo de upload de mídia. Python 3.12, FastAPI, SQLAlchemy 2, Pydantic v2.
 Decisões completas em `docs/ARQUITETURA.md` (§5 backend, §6 testes).
 
 ## Como rodar
 
-### Com Docker (API + PostgreSQL)
+### Com Docker (API + PostgreSQL + fila + worker)
 
 Na raiz do repositório:
 
@@ -13,11 +13,19 @@ Na raiz do repositório:
 docker compose up --build
 ```
 
+Sobem quatro serviços: `db` (PostgreSQL), `api`, `elasticmq` (fila compatível com o SQS, ver
+[Fila de processamento](#fila-de-processamento-sprint-2-71)) e `worker`.
+
+A imagem instala as dependências pelo `uv.lock` (`uv sync --locked`), as mesmas versões do CI
+e dos testes. Depois de mudar dependências no `pyproject.toml`, rode `uv lock` antes do build,
+senão o build falha. Ao atualizar o lock, veja o aviso sobre o `opentelemetry-api` na ARQ §9.1.
+
 - API: <http://localhost:8000/api/health> (`{"status": "ok", "db": "ok"}`; 503 se o banco não responder)
+- Health do ALB: <http://localhost:8000/api/health/live> (`{"status": "ok"}`, sem consultar o banco; ADR-027)
 - Swagger: <http://localhost:8000/api/docs>
 
 O código em `backend/app` é montado no container com `--reload`: salvar um arquivo reinicia a API.
-Ao subir, o container roda `alembic upgrade head` (ver [Migrações](#migrações-alembic)).
+Ao subir, o container roda `alembic upgrade head` (ver [Migrações](#migrações-alembic)), a menos que `RUN_MIGRATIONS=0` (o worker da sprint 2 usa 0).
 Variáveis opcionais vão em `backend/.env` (copie de `.env.example`); o `DATABASE_URL` do compose já aponta para o serviço `db`.
 Sem `.env`, a API sobe em `ENVIRONMENT=dev` e aceita escritas (CSRF) vindas do frontend local
 em `http://localhost:5173` e `http://127.0.0.1:5173`; defina `CSRF_TRUSTED_ORIGINS` para outras origens.
@@ -49,6 +57,13 @@ Testes ficam em `tests/unit/` (funções e services) e `tests/integration/` (rot
 Nome: `test_<acao>_<cenario>_<resultado>`, ex.: `test_register_with_existing_email_returns_409`.
 Os testes não precisam de PostgreSQL: usam SQLite em memória, recriado a cada teste.
 
+Os testes de vídeo e áudio com FFmpeg de verdade (`tests/unit/test_video_processing.py` e
+`tests/unit/test_audio_processing.py`, marcador `ffmpeg`) geram as mídias na hora com
+`ffmpeg -f lavfi` (`testsrc` e `sine`) e são **pulados** se `ffmpeg` e
+`ffprobe` não estiverem no PATH (o motivo aparece no resumo do `pytest`). O CI instala o FFmpeg.
+Para rodá-los localmente, instale o FFmpeg (Windows: `winget install Gyan.FFmpeg`;
+Debian/Ubuntu: `apt install ffmpeg`); `pytest -m ffmpeg` roda só eles.
+
 ### Fixtures (`tests/conftest.py`)
 
 | Fixture | O que entrega |
@@ -61,6 +76,7 @@ Os testes não precisam de PostgreSQL: usam SQLite em memória, recriado a cada 
 | `logged_user` / `logged_client` | login real (cookie HttpOnly) com CSRF renovado e vinculado ao `jti`; para testes de ponta a ponta |
 | `user_factory` | `user_factory(username="maria", password="Outra-123")` cria e salva um usuário; campos omitidos recebem valores válidos e únicos. Senha padrão: `DEFAULT_PASSWORD` |
 | `auth_user` | usuário criado e devolvido por `get_current_user` em todas as rotas (sem login); não combine com `logged_client` |
+| `media_factory` | `media_factory(owner, media_type="video", video=VideoMetadata(...))` cria e salva um `MediaObject` válido (sem `owner`, cria um usuário). Com `persist=False` só devolve o objeto |
 
 O app de teste confia somente na origem `http://testserver` (a do `TestClient`).
 Toda escrita exige CSRF: um POST/PUT/PATCH/DELETE com `client` recebe 403.
@@ -88,7 +104,7 @@ app/
 ├── schemas/   (VIEW)    # Pydantic: o que entra e o que sai da API
 ├── controllers/ (CONTROLLER) # routers finos: recebem dependências e chamam UM método de service
 ├── services/  (SERVICE) # regras de negócio; NÃO importam fastapi
-└── models/    (MODEL)   # entidades SQLAlchemy: User, RevokedToken
+└── models/    (MODEL)   # entidades SQLAlchemy: User, RevokedToken e, na sprint 2, media.py (arquivos, metadados, versões, tags)
 alembic/                 # env.py e versions/ (migrações); configuração em alembic.ini
 ```
 
@@ -107,6 +123,9 @@ Services lançam exceções de `app/core/exceptions.py`; o handler global em `ma
 | `InvalidImageError` | 422 |
 | `NotFoundError` | 404 |
 | `DatabaseUnavailableError` (health check) | 503 |
+| `QuotaExceededError` (cota de 100 MB) | 413 |
+| `FileTooLargeError`, `UnsupportedFileError` | 422 |
+| `UploadNotPendingError`, `UploadMissingError` | 409 |
 | outra subclasse de `DomainError` | 400 |
 | qualquer outra exceção | 500 `INTERNAL_ERROR` (mensagem real só no log) |
 
@@ -182,6 +201,186 @@ pytest tests/unit/test_user_schemas.py tests/unit/test_auth_service.py tests/int
   (`IntegrityError`); o service deve checar antes e lançar a exceção de domínio.
 - Modelo novo: importe-o em `app/models/__init__.py`, senão o Alembic não o enxerga.
 
+### Mídia e cota (sprint 2, #64)
+
+- `models/media.py`: `MediaObject` (um por arquivo enviado), `ImageMetadata`, `VideoMetadata` e
+  `AudioMetadata` (1:1, apagados junto com o arquivo), `MediaVariant` (versões de vídeo,
+  `UNIQUE(media_id, label)`), `Tag` (`UNIQUE(owner_id, name)`) e a tabela `media_tags`.
+  Tipos e status aceitos são conferidos por CHECK no banco. Detalhes na ARQ §5.4.
+- `users.storage_used_bytes`: cota usada, só com os originais (ADR-022). Quem altera é o
+  `services/quota_service.py`:
+  - `reserve(db, user_id, n, quota_bytes=...)`: um único `UPDATE ... WHERE storage_used_bytes + n <= quota`,
+    atômico também com uploads simultâneos; sem espaço, lança `QuotaExceededError` com os MB livres;
+  - `release(db, user_id, n)`: devolve bytes sem deixar o valor negativo;
+  - `usage(db, user_id, quota_bytes=...)`: uso atual.
+
+  As funções não fazem commit: quem chama confirma junto com o registro do arquivo.
+- Contratos da API em `schemas/file.py` (`UploadInit`, `UploadTicket`, `FileSummary`,
+  `FileDetail`, `FileUpdate`, `FilePage`, `StorageUsageRead`), usados pelas #69 e #70.
+
+### Validar upload local (#69)
+
+O Compose usa `STORAGE_BACKEND=local` por padrão. O fluxo continua em três etapas: iniciar
+em `POST /api/files/uploads`, enviar o formulário assinado para `POST
+/api/files/_local-upload` e concluir em `POST /api/files/{id}/complete`. O endpoint local
+confere a assinatura, o tipo e o limite do formulário; não exige cookie nem token CSRF.
+
+1. Suba a API e o PostgreSQL seguindo [Como rodar localmente](../README.md#como-rodar-localmente).
+2. Com a interface de upload da #76 disponível, autentique-se no frontend e envie uma imagem
+   aceita. Confirme que ela aparece no Drive como pronta e que a cota reflete o tamanho real.
+   Áudio e vídeo são aceitos para processamento e retornam como `queued`.
+3. Para verificar a API sem o navegador, rode os testes de integração locais:
+
+   ```bash
+   cd backend
+   pytest tests/integration/test_upload_endpoints.py tests/integration/test_local_storage_upload.py
+   ```
+
+Os testes usam storage temporário; não precisam de S3 nem de credenciais AWS.
+
+### Processamento de vídeo (sprint 2, #73)
+
+Services puros em `services/processing/` (recebem caminhos e não acessam S3, fila nem banco):
+
+- `ffmpeg.py`: `probe(path)` (JSON do ffprobe) e `run(args)` (ffmpeg), sempre com lista de
+  argumentos, timeout (30 s / 900 s) e entrada restrita a arquivo local dos formatos aceitos.
+  Arquivo ilegível → `InvalidMediaError`; FFmpeg ausente, timeout ou falha → `MediaProcessingError`
+  (`PROCESSING_ERROR`, retentável).
+- `video.py`: `process_video(original, saida, max_duration_seconds=...)` devolve um `VideoResult`
+  com `properties` (para `video_metadata`), `thumbnail_path` (`thumb.jpg`, 1º quadro, até 320 px
+  de largura), `variants` (para `media_variants`, maior primeiro) e `default_variant`. Acima do
+  limite lança `VideoTooLongError` (`VIDEO_TOO_LONG`) sem gerar nada. Regras de versões no ADR-023.
+
+  | Original | Versões |
+  |---|---|
+  | MP4 H.264 1920×1080 | `1080p` = original, `720p.mp4`, `480p.mp4` |
+  | AVI 1280×720 | `720p.mp4` (transcodificado), `480p.mp4` |
+  | MP4 H.264 1080×1920 (vertical) | `1080p` = original, `720p.mp4` (720×1280), `480p.mp4` |
+  | MP4 H.264 640×360 | `360p` = original |
+  | MP4 H.264 3840×2160 | `1080p.mp4`, `720p.mp4`, `480p.mp4` (original só para download) |
+
+### Processamento de áudio (sprint 2, #74)
+
+`services/processing/audio.py`, também puro e usando os wrappers de `ffmpeg.py`:
+
+- `process_audio(original, saida)` devolve um `AudioResult` com `properties` (para
+  `audio_metadata`: `duration_seconds`, `bitrate`, `sample_rate`, `channels` e `codec`) e
+  `thumbnail_path`: a capa embutida (MP3/FLAC) como `thumb.jpg` de até 320 px de largura, ou
+  `None` se não houver capa ou se ela estiver ilegível (o áudio não falha por causa da capa).
+- O original é reproduzido como está, sem transcodificar. Sem faixa de áudio ou sem duração
+  conhecida → `InvalidMediaError` (`INVALID_MEDIA`).
+- Limitação conhecida: OGG/Vorbis não toca no Safari anterior ao 17 (macOS) e ao 17.4 (iOS);
+  MP3, WAV e FLAC tocam nos navegadores atuais.
+
+  | Original | Codec informado | Miniatura |
+  |---|---|---|
+  | MP3 (com ou sem capa) | `mp3` | `thumb.jpg` se tiver capa |
+  | WAV | `pcm_s16le` (ou outro PCM) | — |
+  | OGG | `vorbis` (ou `opus`) | — |
+  | FLAC (com ou sem capa) | `flac` | `thumb.jpg` se tiver capa |
+
+### Fila de processamento (sprint 2, #71)
+
+`services/queue/` segue o padrão do storage (ARQ §5.10): a interface `QueueService`
+(`publish`, `receive`, `delete`, `extend_visibility`) e duas implementações, escolhidas pela
+`create_queue(settings)` conforme `QUEUE_BACKEND`:
+
+| Implementação | Onde | Observação |
+|---|---|---|
+| `InMemoryQueueService` (`memory`) | testes e `uvicorn` sem Docker | só dentro do processo: a API e o worker não a compartilham |
+| `SqsQueueService` (`sqs`) | compose de dev (ElasticMQ) e produção (SQS) | boto3 com long polling; `receive_count` vem de `ApproximateReceiveCount` |
+
+O upload de vídeo e áudio publica `{"file_id", "media_type", "requested_at"}` depois do
+commit no banco; o worker consome a mensagem (ver [Worker](#worker-de-processamento-sprint-2-72)).
+Sem Docker (`QUEUE_BACKEND=memory`), a fila fica dentro do processo da API e nada a consome:
+o arquivo fica `queued`.
+
+**Fila local (ElasticMQ):** o `docker-compose.yml` sobe a `softwaremill/elasticmq-native`
+na porta 9324, com a `proto2-media-jobs` (visibilidade de 1800 s, long polling de 20 s,
+redrive após 3 recebimentos) e a `proto2-media-jobs-dlq`, declaradas em
+`infra/dev/elasticmq.conf`, os mesmos atributos da fila da AWS (ARQ §8.12). A `api` e o
+`worker` já recebem `QUEUE_BACKEND=sqs`, `SQS_QUEUE_URL`, `AWS_ENDPOINT_URL` e credenciais
+fictícias pelo compose; não é preciso `backend/.env`. A imagem `-native` não tem interface
+web: inspecione as filas pela API do SQS na porta 9324.
+
+```bash
+export AWS_ACCESS_KEY_ID=dev AWS_SECRET_ACCESS_KEY=dev AWS_DEFAULT_REGION=us-east-2
+Q=http://localhost:9324/000000000000/proto2-media-jobs
+
+aws --endpoint-url http://localhost:9324 sqs list-queues
+# Quantas mensagens estão na fila (visíveis) e em processamento (invisíveis)
+aws --endpoint-url http://localhost:9324 sqs get-queue-attributes --queue-url $Q \
+  --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible
+# Ver uma mensagem sem consumir: o visibility timeout 0 a devolve à fila na hora
+aws --endpoint-url http://localhost:9324 sqs receive-message --queue-url $Q \
+  --visibility-timeout 0 --attribute-names ApproximateReceiveCount
+# Esvaziar a fila (a DLQ: troque o final da URL por proto2-media-jobs-dlq)
+aws --endpoint-url http://localhost:9324 sqs purge-queue --queue-url $Q
+```
+
+Sem a AWS CLI instalada, rode-a pelo Docker, na rede do compose (o endpoint passa a ser
+`http://elasticmq:9324`, e a `Q` também usa `elasticmq` no lugar de `localhost`):
+
+```bash
+alias aws='docker run --rm --network aws-prototype_default -e AWS_ACCESS_KEY_ID=dev \
+  -e AWS_SECRET_ACCESS_KEY=dev -e AWS_DEFAULT_REGION=us-east-2 amazon/aws-cli'
+aws --endpoint-url http://elasticmq:9324 sqs list-queues
+```
+
+Também funciona pelo boto3 com `uv run python` (`boto3.client("sqs",
+endpoint_url="http://localhost:9324", region_name="us-east-2")`). As mensagens ficam só na
+memória do ElasticMQ: `docker compose down` (ou reiniciar o serviço) esvazia as filas.
+
+Cuidados:
+
+- O boto3 lê `AWS_ENDPOINT_URL` sozinho, para **todos** os clientes: dentro da `api` e do
+  `worker` do compose, um S3 também iria para o ElasticMQ. Por isso o compose de dev usa
+  `STORAGE_BACKEND=local`; para testar com S3 de verdade, rode sem essas variáveis.
+- A `api` e o `worker` compartilham o volume `media` (`/app/media`), para o worker ler os
+  originais gravados pelo storage local. `docker compose down -v` apaga esse volume e o banco.
+
+### Worker de processamento (sprint 2, #72)
+
+`python -m app.worker` (serviço `worker` do compose, imagem com FFmpeg) consome a
+`proto2-media-jobs` uma mensagem por vez e chama `processing_service.process_job`, que leva o
+vídeo ou o áudio de `queued` a `ready` (ou `failed`). Regras completas na ARQ §5.10:
+
+| Situação | Arquivo | Mensagem |
+|---|---|---|
+| Sucesso | `ready`, com metadados, miniatura e versões | apagada |
+| `INVALID_MEDIA` ou `VIDEO_TOO_LONG` | `failed` | apagada |
+| Erro transitório (S3, banco, FFmpeg) | continua `processing` | volta após 30 min (visibility timeout) |
+| Erro transitório no 3º recebimento | `failed` (`PROCESSING_ERROR`) | vai para a DLQ |
+| Arquivo já pronto, com falha ou excluído | — | apagada |
+| `SIGTERM` durante o job | continua `processing` | devolvida na hora para outro worker |
+
+Acompanhar um job no compose:
+
+```bash
+docker compose logs -f worker        # "Job do arquivo <file_id> (recebimento 1 de 3)" ... "concluído: ready"
+docker compose up -d --build worker  # o worker não tem hot reload: rebuild depois de mudar o código
+```
+
+O upload pelo frontend é a #76; até lá, o fluxo pode ser feito pela API (Swagger em
+`/api/docs`): `POST /api/files/uploads` → enviar `fields` + arquivo para a `url` devolvida →
+`POST /api/files/{id}/complete` (202 `queued`) → `GET /api/files/{id}` até `ready`.
+
+#### Testes com FFmpeg pelo Docker
+
+Sem FFmpeg instalado, os testes marcados `ffmpeg` são pulados. Para rodá-los sem instalar nada,
+use um container descartável com Python 3.12 e o FFmpeg do Debian (o mesmo da imagem do
+worker). Na **raiz** do repositório (os testes do script S3 usam `infra/`):
+
+```bash
+docker run --rm -v "$PWD":/repo -w /repo/backend \
+  -e UV_PROJECT_ENVIRONMENT=/tmp/venv -e UV_LINK_MODE=copy python:3.12-slim sh -c "\
+  apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null && \
+  pip install -q --root-user-action=ignore uv==0.13.6 && uv sync -q --locked --extra dev && \
+  uv run --no-sync pytest -q"          # ou: pytest -m ffmpeg, só os de FFmpeg
+```
+
+O venv do container fica em `/tmp/venv`, sem tocar no `.venv` local.
+
 ### Migrações (Alembic)
 
 Toda mudança de modelo gera uma migração (ARQ §5.9). Com o PostgreSQL do compose rodando:
@@ -195,7 +394,10 @@ alembic current                 # mostra a versão do banco
 ```
 
 Revise o arquivo gerado antes do commit: o autogenerate não detecta tudo (ex.: renomear coluna
-vira apagar + criar). O teste `tests/unit/test_migrations.py` aplica todas as migrações num
+vira apagar + criar). Na sprint 2 as migrações seguem o padrão *expand/contract* (ARQ §5.9):
+durante o deploy a versão antiga e a nova da API convivem, então nunca remova nem renomeie uma
+coluna que a versão anterior ainda usa. No PostgreSQL, o `alembic/env.py` pega um
+`pg_advisory_lock` antes de migrar: com várias instâncias subindo juntas, só uma migra por vez. O teste `tests/unit/test_migrations.py` aplica todas as migrações num
 SQLite e falha se o resultado divergir dos modelos, ou seja, se faltar uma migração.
 
 ## Como adicionar um endpoint (passo a passo)
@@ -365,4 +567,18 @@ Não há fallback automático para cookie sem `Secure` em produção.
 
 Ver [`.env.example`](.env.example) e ARQ §5.8. Em `ENVIRONMENT=prod` a API não sobe se
 `JWT_SECRET` tiver menos de 32 caracteres ou for o padrão de desenvolvimento, nem com
-`STORAGE_BACKEND=s3` sem `S3_BUCKET`.
+`STORAGE_BACKEND=s3` sem `S3_BUCKET`. Em qualquer ambiente, `QUEUE_BACKEND=sqs` exige `SQS_QUEUE_URL`.
+
+### Sprint 2 (#64)
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `USER_QUOTA_BYTES` | `104857600` | Cota por usuário (100 MB), só originais |
+| `MAX_UPLOAD_BYTES` | `104857600` | Limite por arquivo |
+| `UPLOAD_URL_EXPIRE_SECONDS` | `900` | Validade do POST pré-assinado |
+| `PENDING_UPLOAD_TTL_MINUTES` | `60` | Depois disso, upload não concluído é liberado |
+| `QUEUE_BACKEND` | `memory` | `memory` ou `sqs` (#71); o compose de dev já define `sqs` |
+| `SQS_QUEUE_URL` / `AWS_ENDPOINT_URL` | vazias | Fila de processamento; endpoint só para o ElasticMQ do dev (#71), vale para todo cliente boto3 |
+| `RUN_MIGRATIONS` | `1` | `0` no worker: o `entrypoint.sh` pula o `alembic upgrade head` |
+| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `3` / `2` | Pool por processo no PostgreSQL; com várias instâncias a soma precisa caber no RDS |
+| `VIDEO_MAX_DURATION_SECONDS` | `600` | Vídeo mais longo falha com `VIDEO_TOO_LONG` (#73) |

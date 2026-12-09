@@ -88,8 +88,71 @@ class NotFoundError(DomainError):
     message = "Recurso não encontrado"
 
 
+class InvalidFileGenreError(DomainError):
+    """Gênero só pode ser informado para arquivos de áudio e vídeo."""
+
+    code = "INVALID_FILE_GENRE"
+    message = "Gênero só é permitido em arquivos de áudio e vídeo"
+
+
 class DatabaseUnavailableError(DomainError):
     """O banco de dados não respondeu (usado pelo health check)."""
 
     code = "DATABASE_UNAVAILABLE"
     message = "Banco de dados indisponível"
+
+
+class QuotaExceededError(DomainError):
+    """O arquivo não cabe na cota do usuário (ADR-022). O service informa o espaço livre."""
+
+    code = "QUOTA_EXCEEDED"
+    message = "Cota de armazenamento excedida"
+
+
+class FileTooLargeError(DomainError):
+    """O arquivo passa do limite por arquivo (`MAX_UPLOAD_BYTES`)."""
+
+    code = "FILE_TOO_LARGE"
+    message = "O arquivo passa do tamanho máximo permitido"
+
+
+class UnsupportedFileError(DomainError):
+    """Tipo não aceito, ou conteúdo (magic bytes) diferente do tipo declarado."""
+
+    code = "UNSUPPORTED_FILE"
+    message = "Tipo de arquivo não suportado"
+
+
+class InvalidMediaError(DomainError):
+    """Arquivo de mídia corrompido, inválido ou perigoso para processamento."""
+
+    code = "INVALID_MEDIA"
+    message = "Arquivo de mídia inválido"
+
+
+class VideoTooLongError(DomainError):
+    """Vídeo acima de `VIDEO_MAX_DURATION_SECONDS`; falha permanente, sem retentativa (ADR-023)."""
+
+    code = "VIDEO_TOO_LONG"
+    message = "O vídeo passa da duração máxima permitida"
+
+
+class MediaProcessingError(DomainError):
+    """Falha ao rodar o FFmpeg (ausente, timeout ou erro na codificação); pode ser retentada."""
+
+    code = "PROCESSING_ERROR"
+    message = "Não foi possível processar o arquivo de mídia"
+
+
+class UploadNotPendingError(DomainError):
+    """`complete` de um arquivo que não está mais aguardando o envio."""
+
+    code = "UPLOAD_NOT_PENDING"
+    message = "Este upload já foi concluído ou cancelado"
+
+
+class UploadMissingError(DomainError):
+    """`complete` chamado sem o arquivo ter chegado ao storage."""
+
+    code = "UPLOAD_MISSING"
+    message = "O arquivo ainda não foi enviado"

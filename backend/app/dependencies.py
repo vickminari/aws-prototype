@@ -23,6 +23,7 @@ from app.core.database import SessionLocal
 from app.core.exceptions import InvalidTokenError
 from app.models import User
 from app.services import auth_service
+from app.services.queue import QueueService, create_queue
 from app.services.storage import StorageService, create_storage
 
 # Só documenta o esquema no OpenAPI: o nome real depende do ambiente e é lido
@@ -39,8 +40,10 @@ cookie_scheme = APIKeyCookie(
 
 
 def require_csrf(request: Request, settings: Settings = Depends(get_settings)) -> None:
-    """Exige origem confiável e token CSRF válido em métodos de escrita."""
+    """Require CSRF on writes, except the local upload route protected by signed fields."""
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        if settings.storage_backend == "local" and request.url.path == "/api/files/_local-upload":
+            return
         validate_csrf_request(request, settings)
 
 
@@ -75,3 +78,10 @@ def get_storage() -> StorageService:
     from app.core.config import get_settings
 
     return create_storage(get_settings())
+
+
+def get_queue() -> QueueService:
+    """Cria a fila de processamento configurada (memória ou SQS, issue #71)."""
+    from app.core.config import get_settings
+
+    return create_queue(get_settings())

@@ -17,6 +17,9 @@ dependencies = [
     "pyjwt>=2.10",
     "boto3>=1.35",
     "python-multipart>=0.0.18",
+    "Pillow>=11.0",
+    "defusedxml>=0.7.1",
+    "filetype>=1.2",
 ]
 
 [project.optional-dependencies]
@@ -25,7 +28,7 @@ dev = [
     "pytest-cov>=6.0",
     # Starlette >= 1.x usa httpx2 no TestClient (httpx gera aviso de depreciação)
     "httpx2>=2.16",
-    "moto[s3]>=5.0",
+    "moto[server,s3,sqs]>=5.0",
     "ruff>=0.8",
 ]
 
@@ -40,6 +43,9 @@ packages = ["app"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra"
+markers = [
+    "ffmpeg: usa FFmpeg/ffprobe de verdade; pulado se não estiverem instalados (o CI instala)",
+]
 
 [tool.coverage.run]
 source = ["app"]
