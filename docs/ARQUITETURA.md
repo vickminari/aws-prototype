@@ -1626,7 +1626,7 @@ Atrás do ALB, o Nginx das instâncias roda no modo HTTP (sem certificado): no m
 
 ### 8.17 Auto Scaling do app (#85)
 
-[Report 16](aws/report_16_asg_app.md), script `infra/scripts/16_asg_app.sh`, responsável Jailson Zarur. O script, o user data, o compose e a configuração do agente estão implementados e testados fora da AWS (report 16, seção 7.1); os recursos passam a existir na execução do report 16, que registra os IDs.
+[Report 16](aws/report_16_asg_app.md), script `infra/scripts/16_asg_app.sh`, responsável Jailson Zarur. **Criado em 2026-12-08** (pelo `16_asg_app.sh` no CloudShell; report 16, seções 4 e 7): launch template `lt-0c7fe1b73c6f2c303` e grupo `proto2-asg-app` com 1 instância, rodando o SHA `d7145386f3b2a20dc390c7de3e1aea1ff70e5487` da `dev`. A primeira instância ficou saudável no `proto2-tg-app` em cerca de 2 min 30 s e a aplicação passou a abrir por `https://d650hdzjflpz8.cloudfront.net` (cadastro, login, edição do perfil, upload e logout pelo navegador). No teste com `stress-ng`, o alarme de CPU levou o grupo de 1 a 3 instâncias e, 15 min depois do fim da carga, de volta a 1. O de memória, com o `stress-ng --vm-bytes 1150M`, levou a média a 81% e o grupo de 1 a 2 instâncias, 4 s depois do alarme, e de volta a 1 cerca de 16 min depois do fim da carga (report 16, seção 7.5; o primeiro teste, com `--vm-bytes 60%`, não ocupava memória suficiente, seção 10).
 
 **Launch template `proto2-lt-app`:**
 
@@ -1653,7 +1653,7 @@ Atrás do ALB, o Nginx das instâncias roda no modo HTTP (sem certificado): no m
 | Política 1 | `proto2-app-cpu-80`: target tracking em `ASGAverageCPUUtilization` = **80%** |
 | Política 2 | `proto2-app-mem-80`: target tracking em métrica customizada `CWAgent / mem_used_percent` (agregada por `AutoScalingGroupName`, estatística `Average`) = **80%** |
 | Warm-up | 300 s (padrão do grupo) |
-| Ações agendadas (**padrão da sprint**, ADR-032) | `proto2-app-noite`: mínimo e desejada 0 às 00:00; `proto2-app-manha`: mínimo e desejada 1 às 07:00 (horário de Brasília, todos os dias). Nos dias sem uso, apaga-se a ação da manhã e o grupo fica em 0 (report 16, seção 8; seção 13) |
+| Ações agendadas (**padrão da sprint**, ADR-032) | `proto2-app-noite`: mínimo e desejada 0 às 02:00 (criada com `STOP_HOUR=2`; o padrão do script é 00:00); `proto2-app-manha`: mínimo e desejada 1 às 07:00 (horário de Brasília, todos os dias). Nos dias sem uso, apaga-se a ação da manhã e o grupo fica em 0 (report 16, seção 8; seção 13) |
 | Métricas do grupo | habilitadas (1 min, gratuitas): capacidade desejada e instâncias InService para as evidências |
 
 O gatilho de RAM exige o CloudWatch Agent: a AWS só mede CPU sem ele. A métrica é publicada com a dimensão `AutoScalingGroupName`, para a política enxergar a média do grupo. Com as duas políticas, o grupo cresce se qualquer uma pedir e só encolhe quando as duas permitem.
@@ -1739,9 +1739,11 @@ Detalhes no [report 07](aws/report_07_deploy.md) (ADR-015). Na `proto1-app`, pel
 
 > ⚠️ **Desde 04/12/2026, não rodar o `deploy.sh` na `proto1-app`.** O `backend/Dockerfile` da `main` ainda instala as dependências com `pip install .` (corrigido só na `dev`, #105, seção 9.1), e uma imagem construída a partir de agora responde 500 em todas as rotas. O que está no ar continua funcionando, porque a imagem de lá já foi construída. Para aplicar um parâmetro novo do Parameter Store sem rebuild (por exemplo, a PoC da CloudFront, #84), como root: `cd /opt/proto1 && bash ./infra/ec2/load-env.sh && docker compose -f docker-compose.prod.yml up -d --no-build --wait`. O aviso vale até o PR `dev → main` ou até o cutover, o que vier antes.
 
-### 9.3 Walking skeleton da sprint 2 (planejado, #83–#85)
+### 9.3 Walking skeleton da sprint 2 (#83–#85)
 
 Assim que existirem o ALB (#83), a CloudFront final (#84) e o ASG do app (#85), um commit da `dev` é servido por CloudFront → ALB → ASG, com as imagens publicadas pela #65. Não pode ser a `main`: até o PR `dev → main`, ela não tem imagens no GHCR (o `images.yml` só existe na `dev`) e o `Dockerfile` dela gera uma API quebrada (seção 9.2). Serve qualquer SHA da `dev` a partir do merge do #105 (`d7b450e`). Isso valida cedo rede, SGs, roles, Parameter Store, GHCR, health check e cookie/CSRF no domínio novo. Daí em diante, o ambiente roda commits da `dev` para testes de integração e, depois do freeze, só da `main` (seção 9.4).
+
+**Feito em 2026-12-08** (report 16): o commit `d7145386` da `dev` é servido por CloudFront → ALB → ASG, com as imagens do GHCR.
 
 ### 9.4 Deploy da sprint 2: imagens no GHCR + instance refresh (planejado, #87)
 
@@ -1769,7 +1771,7 @@ Instâncias criadas por scale-out leem o mesmo `IMAGE_TAG`, então o grupo intei
 O RDS é compartilhado. Se a `proto1-app` reiniciar depois que uma migração da sprint 2 chegar ao banco, o Alembic dela (versão antiga) não reconhece a revisão nova e o container entra em loop de reinício. Por isso a ordem é:
 
 1. Walking skeleton da sprint 2 validado por `https://<dist>.cloudfront.net` (seção 9.3).
-2. **Parar a `proto1-app`** antes do primeiro deploy que traga migração da sprint 2 (a #64 é a primeira).
+2. **Parar a `proto1-app`** antes do primeiro deploy que traga migração da sprint 2 (a #64 é a primeira). **Feito em 2026-12-08** (`i-0aef26cfc5b4bbb7f`), antes de a primeira instância do `proto2-asg-app` aplicar a migração (report 16, seção 2). Os passos 3 a 5 continuam com a #87.
 3. **Liberar o Elastic IP** `proto1-eip` (cobra por hora mesmo com a instância parada).
 4. Remover do `proto1-sg-db` a regra que aceita o `proto1-sg-web`.
 5. Registrar no report 18 o novo endereço público e o que foi aposentado.

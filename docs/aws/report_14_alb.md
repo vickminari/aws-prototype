@@ -302,8 +302,8 @@ O 503 com o header mostra que a regra encaminhou a requisição ao target group.
 
 | Verificação | Depende de | Situação |
 |---|---|---|
-| Instâncias do app `healthy` no `proto2-tg-app` | ASG do app (#85) | Pendente |
-| Aplicação respondendo pela CloudFront, com o header enviado por ela | CloudFront final (#84) | Pendente |
+| Instâncias do app `healthy` no `proto2-tg-app` | ASG do app (#85) | ✅ 2026-12-08 (report 16, seção 7.2) |
+| Aplicação respondendo pela CloudFront, com o header enviado por ela | CloudFront final (#84) | ✅ 2026-12-08 (report 16, seção 7.2) |
 
 ## 8. Como conectar / integrar
 
