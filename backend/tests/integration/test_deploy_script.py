@@ -34,7 +34,11 @@ case "$1 $2" in
     echo "$CURRENT_TAG" ;;
   "autoscaling describe-auto-scaling-groups")
     if [[ "$all" == *DesiredCapacity* ]]; then
-      if [[ "$all" == *proto2-asg-worker* ]]; then echo "$WORKER_DESIRED"; else echo "$APP_DESIRED"; fi
+      if [[ "$all" == *proto2-asg-worker* ]]; then
+        echo "$WORKER_DESIRED"
+      else
+        echo "$APP_DESIRED"
+      fi
     fi ;;
   "autoscaling describe-instance-refreshes")
     if [[ "$all" == *"length(@)"* ]]; then
@@ -51,7 +55,11 @@ case "$1 $2" in
       fi
     fi ;;
   "autoscaling start-instance-refresh")
-    if [[ "$all" == *proto2-asg-worker* ]]; then echo "refresh-worker"; else echo "refresh-app"; fi ;;
+    if [[ "$all" == *proto2-asg-worker* ]]; then
+      echo "refresh-worker"
+    else
+      echo "refresh-app"
+    fi ;;
   "cloudfront list-distributions") echo "d123.cloudfront.net" ;;
 esac
 """
