@@ -1,5 +1,8 @@
+import inspect
+
 from sqlalchemy.exc import OperationalError
 
+from app.controllers import health_controller
 from app.dependencies import get_db
 
 
@@ -37,3 +40,11 @@ def test_health_live_returns_200_with_database_unavailable(app, client):
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_health_live_runs_on_the_event_loop():
+    """Rota síncrona roda no threadpool; sob carga ele lota e o ALB desiste em 5 s (#129).
+
+    Como `async def`, a rota responde mesmo com todas as threads ocupadas.
+    """
+    assert inspect.iscoroutinefunction(health_controller.health_live)
