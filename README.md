@@ -219,7 +219,7 @@ A validação em produção está no [checklist de validação](docs/checklist_v
 | [backend/README.md](backend/README.md) | Como rodar e testar a API e o worker, fila local, camadas, migrações e variáveis |
 | [frontend/README.md](frontend/README.md) | Como rodar e testar o frontend, rotas, sessão, upload e tema |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Fluxo de git (`dev` e `main`), commits, TDD, tags da AWS e checklist do PR |
-| [Apresentação da sprint 2](docs/apresentacao/roteiro_sprint2.md) | Roteiro, tabela de contribuições e diagrama didático da arquitetura na AWS ([`arquitetura_sprint2.drawio`](docs/apresentacao/arquitetura_sprint2.drawio), abre no diagrams.net) (#91) |
+| [Apresentação da sprint 2](docs/apresentacao/roteiro_sprint2.md) | Roteiro, tabela de contribuições e diagrama didático da arquitetura na AWS ([PNG](docs/apresentacao/arquitetura_sprint2.drawio.png), [PDF](docs/apresentacao/arquitetura_sprint2.drawio.pdf) e [`.drawio`](docs/apresentacao/arquitetura_sprint2.drawio) editável) (#91) |
 | [Apresentação da sprint 1](docs/apresentacao/roteiro.md) | Roteiro e tabela de contribuições da sprint 1 (#27) |
 | [Swagger](https://d650hdzjflpz8.cloudfront.net/api/docs) | Documentação interativa da API (em produção; localmente em `/api/docs`) |
 | [Issues](https://github.com/vickminari/aws-prototype/issues) e [milestones](https://github.com/vickminari/aws-prototype/milestones) | Tarefas, responsáveis, dependências e critérios de aceite |

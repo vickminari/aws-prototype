@@ -7,7 +7,9 @@
 | Duração | ~30 min |
 | Formato | Sem slides (ADR-018): aplicação em produção, diagrama, console da AWS, GitHub e código |
 | Endereço | <https://d650hdzjflpz8.cloudfront.net> |
-| Diagrama | [`arquitetura_sprint2.drawio`](arquitetura_sprint2.drawio) ([abrir no diagrams.net](https://app.diagrams.net/#Uhttps%3A%2F%2Fraw.githubusercontent.com%2Fvickminari%2Faws-prototype%2Fdev%2Fdocs%2Fapresentacao%2Farquitetura_sprint2.drawio)) |
+| Diagrama | [PNG](arquitetura_sprint2.drawio.png), [PDF](arquitetura_sprint2.drawio.pdf) e o editável [`arquitetura_sprint2.drawio`](arquitetura_sprint2.drawio) (abre no [diagrams.net](https://app.diagrams.net/)) |
+
+![Arquitetura do SGM na AWS: o caminho de uma requisição numerado de 1 a 9](arquitetura_sprint2.drawio.png)
 
 Mesma ideia da sprint 1 ([roteiro](roteiro.md)): primeiro mostrar que funciona, depois onde roda e como foi feito. Todos participam; o nome em cada parte indica quem conduz, seguindo quem fez aquela parte.
 
@@ -37,7 +39,7 @@ Mesma ideia da sprint 1 ([roteiro](roteiro.md)): primeiro mostrar que funciona, 
 
 ### Abas abertas, nesta ordem
 
-1. Diagrama [`arquitetura_sprint2.drawio`](arquitetura_sprint2.drawio) no diagrams.net e a [ARQUITETURA §1.2](../ARQUITETURA.md#12-requisitos-do-2º-protótipo-ers-do-sgm--solução) (requisito → solução).
+1. Diagrama em tela cheia ([PNG](arquitetura_sprint2.drawio.png) ou [PDF](arquitetura_sprint2.drawio.pdf)) e a [ARQUITETURA §1.2](../ARQUITETURA.md#12-requisitos-do-2º-protótipo-ers-do-sgm--solução) (requisito → solução).
 2. Aplicação numa **janela anônima**.
 3. Console AWS (`us-east-2`): CloudFront, EC2 (Load Balancers, Auto Scaling Groups), SQS, S3, RDS, CloudWatch.
 4. [TESTES.md](../TESTES.md#teste-de-carga-issue-88) com o gráfico da rampa.
@@ -68,7 +70,7 @@ Mesma ideia da sprint 1 ([roteiro](roteiro.md)): primeiro mostrar que funciona, 
 | Mostrar | Dizer |
 |---|---|
 | [ARQUITETURA §1.2](../ARQUITETURA.md#12-requisitos-do-2º-protótipo-ers-do-sgm--solução) | O SGM é um "Google Drive" de imagens, áudios e vídeos. Cada requisito da ERS tem a solução e a issue ao lado. Os tempos "aceitáveis" viraram RNFs mensuráveis (§1.3) |
-| Diagrama [`arquitetura_sprint2.drawio`](arquitetura_sprint2.drawio) | Seguir os números ① a ⑨: HTTPS na CloudFront, ALB que só aceita a CloudFront, app em Auto Scaling, banco sem internet, upload direto ao S3, fila para vídeo e áudio, workers que escalam pela fila, CloudWatch mandando escalar |
+| Diagrama ([PNG](arquitetura_sprint2.drawio.png)) | Seguir os números ① a ⑨: HTTPS na CloudFront, ALB que só aceita a CloudFront, app em Auto Scaling, banco sem internet, upload direto ao S3, fila para vídeo e áudio, workers que escalam pela fila, CloudWatch mandando escalar |
 | Lista de issues e milestones no GitHub | Como trabalhamos: uma issue = uma branch = um PR revisado; `dev` para integrar e `main` para produção; cada recurso da AWS com report e script |
 
 ## 4. Demo ao vivo
@@ -164,4 +166,4 @@ gh pr list --state merged --author <login>
 | Vídeo demora a ficar pronto | Seguir a demo e voltar a ele no fim; mostrar um vídeo já processado da conta de demonstração |
 | Internet ruim | Prints dos reports em `docs/aws/img/` e do checklist (`docs/aws/img/report_89/`) |
 | Console AWS sem acesso | Prints dos reports 14 a 19 (ALB, CloudFront, ASGs, deploy) |
-| Diagrama não abre no diagrams.net | Diagrama Mermaid do [README](../../README.md#arquitetura) e da [ARQUITETURA §2.1](../ARQUITETURA.md#21-diagrama-da-infraestrutura-sprint-2-em-produção) |
+| Diagrama não abre | [PDF do diagrama](arquitetura_sprint2.drawio.pdf) salvo no computador ou o diagrama Mermaid do [README](../../README.md#arquitetura) e da [ARQUITETURA §2.1](../ARQUITETURA.md#21-diagrama-da-infraestrutura-sprint-2-em-produção) |
