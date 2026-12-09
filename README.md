@@ -7,7 +7,7 @@ Protótipos da disciplina **Tópicos em Engenharia de Software (Engenharia de So
 
 O SGM é um "drive" na nuvem: cada usuário envia, organiza, pesquisa e reproduz as **próprias** imagens, áudios e vídeos, com cota de 100 MB. As propriedades de cada arquivo são extraídas automaticamente (dimensões e EXIF das imagens; duração, codecs e taxas de áudio e vídeo), as imagens e os vídeos ganham miniatura e os vídeos ganham versões 1080p, 720p e 480p, escolhidas no player.
 
-Na AWS, a aplicação roda atrás da **CloudFront** (HTTPS) e de um **Application Load Balancer**, num **Auto Scaling group** que escala por CPU e por memória. O processamento de áudio e vídeo vai para uma **fila SQS**, consumida por **workers** com Auto Scaling próprio, que sobe de 0 instância conforme o tamanho da fila. Os arquivos ficam num bucket **S3** privado e os dados no **RDS PostgreSQL**.
+Na AWS, a aplicação roda atrás da **CloudFront** (HTTPS) e de um **Application Load Balancer**, num **Auto Scaling group** que escala por CPU, por memória e pelo número de requisições. O processamento de áudio e vídeo vai para uma **fila SQS**, consumida por **workers** com Auto Scaling próprio, que sobe de 0 instância conforme o tamanho da fila. Os arquivos ficam num bucket **S3** privado e os dados no **RDS PostgreSQL**.
 
 **Produção:** **<https://d650hdzjflpz8.cloudfront.net>** (região `us-east-2`). O endereço depende dos grupos de Auto Scaling e do RDS ligados (fora do horário de uso o app fica em 0 instância, ADR-032); depois do teardown (report 08, #26) ele deixa de responder.
 
@@ -57,7 +57,7 @@ flowchart LR
 
     subgraph VPC["VPC proto1-vpc 10.0.0.0/16 — us-east-2"]
       ALB["ALB proto2-alb<br/>só aceita a CloudFront"]
-      subgraph APP["ASG proto2-asg-app (1 a 3, CPU ou RAM > 80%)"]
+      subgraph APP["ASG proto2-asg-app (1 a 3, CPU, RAM ou requisições)"]
         WEB["Nginx: React + proxy /api"] --> API["FastAPI"]
       end
       subgraph WK["ASG proto2-asg-worker (0 a 3, pela fila)"]
@@ -140,9 +140,9 @@ npm run test -- --run           # Vitest
 npm run lint && npm run format:check && npm run build
 ```
 
-Os testes do backend não precisam de PostgreSQL nem de AWS: usam SQLite em memória, `moto` para o S3 e o SQS e a fila em memória. As mídias de teste são geradas dentro dos próprios testes (Pillow e `ffmpeg -f lavfi`); os testes com FFmpeg de verdade são pulados se ele não estiver instalado. Resultado na `dev` em 2026-12-08: **backend com 752 testes e 96% de cobertura**; **frontend com 107 testes em 17 arquivos**.
+Os testes do backend não precisam de PostgreSQL nem de AWS: usam SQLite em memória, `moto` para o S3 e o SQS e a fila em memória. As mídias de teste são geradas dentro dos próprios testes (Pillow e `ffmpeg -f lavfi`); os testes com FFmpeg de verdade são pulados se ele não estiver instalado. Resultado na `dev` em 2026-12-09: **backend com 775 testes e 97% de cobertura**; **frontend com 107 testes em 17 arquivos**.
 
-O CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) roda os mesmos comandos em todo PR e em todo push na `main` e na `dev`, nos jobs **Backend** e **Frontend**. O backend foi feito com TDD: em cada funcionalidade, os commits `test(...)` vêm antes dos `feat(...)` ([§6](docs/ARQUITETURA.md#6-estratégia-de-testes-tdd-simplificado)). O teste de carga (Locust, #88) e a validação em produção (#89) ficam no documento de testes da #89.
+O CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) roda os mesmos comandos em todo PR e em todo push na `main` e na `dev`, nos jobs **Backend** e **Frontend**. O backend foi feito com TDD: em cada funcionalidade, os commits `test(...)` vêm antes dos `feat(...)` ([§6](docs/ARQUITETURA.md#6-estratégia-de-testes-tdd-simplificado)). Estratégia por camada, rastreabilidade dos requisitos aos testes, teste de carga (Locust, #88) e validação em produção (#89): [`docs/TESTES.md`](docs/TESTES.md).
 
 ### Imagens Docker (GHCR)
 
@@ -189,6 +189,7 @@ Cada recurso tem um report com objetivo, decisões, passo a passo, script equiva
 | [16](docs/aws/report_16_asg_app.md) | Launch template e Auto Scaling da aplicação (CPU e RAM) | [`16_asg_app.sh`](infra/scripts/16_asg_app.sh) | #85 | Jailson Zarur |
 | [17](docs/aws/report_17_asg_worker.md) | Auto Scaling dos workers pela fila | [`17_asg_worker.sh`](infra/scripts/17_asg_worker.sh) | #86 | José Victor |
 | [18](docs/aws/report_18_deploy_proto2.md) | Deploy por instance refresh e cutover da proto1 | [`18_deploy.sh`](infra/scripts/18_deploy.sh) | #87 | Jailson Zarur |
+| [19](docs/aws/report_19_app_resiliencia.md) | Health check tolerante e escala por requisições no ASG do app | [`19_app_resiliencia.sh`](infra/scripts/19_app_resiliencia.sh) | #130 | José Victor |
 | 08 | Teardown e custos (proto1 + proto2) | — | #26 | Gabriel Lopes (depois da avaliação) |
 
 **Sprint 1:**
@@ -204,7 +205,7 @@ Cada recurso tem um report com objetivo, decisões, passo a passo, script equiva
 | [06](docs/aws/report_06_ec2_elastic_ip.md) | EC2, Elastic IP e Session Manager | [`06_ec2.sh`](infra/scripts/06_ec2.sh) | #22 | Jailson Zarur |
 | [07](docs/aws/report_07_deploy.md) | Deploy em produção, HTTPS e atualização (aposentado no cutover) | `deploy.sh` (removido no cutover, #87) | #23 | Jailson Zarur |
 
-A validação do fluxo da sprint 1 em produção está no [checklist de validação](docs/checklist_validacao.md) (#24); a da sprint 2, no documento de testes da #89.
+A validação em produção está no [checklist de validação](docs/checklist_validacao.md): a sprint 1 na #24 e a sprint 2 na #89.
 
 ## Documentação
 
@@ -212,6 +213,8 @@ A validação do fluxo da sprint 1 em produção está no [checklist de validaç
 |---|---|
 | [ARQUITETURA.md](docs/ARQUITETURA.md) | Fonte da verdade: requisitos, diagramas, camadas, endpoints, modelo de dados, fila e worker, AWS, deploy, segurança, custos e as decisões (ADR-001 a ADR-037) |
 | [REQUISITOS.md](docs/REQUISITOS.md) | Requisitos do SGM: funcionais, propriedades dos objetos, regras de negócio, não funcionais mensuráveis e rastreabilidade |
+| [TESTES.md](docs/TESTES.md) | Estratégia de testes por camada, como executar, rastreabilidade requisito → teste e validação |
+| [Checklist de validação](docs/checklist_validacao.md) | Testes manuais em produção das duas sprints, com evidências |
 | [Decisão de autenticação](docs/DECISAO_AUTENTICACAO.md) | JWT em cookie `HttpOnly` com proteção CSRF (ADR-010) |
 | [backend/README.md](backend/README.md) | Como rodar e testar a API e o worker, fila local, camadas, migrações e variáveis |
 | [frontend/README.md](frontend/README.md) | Como rodar e testar o frontend, rotas, sessão, upload e tema |
@@ -226,9 +229,9 @@ A validação do fluxo da sprint 1 em produção está no [checklist de validaç
 
 | Membro | Responsabilidades | Issues | GitHub |
 |---|---|---|---|
-| José Victor | Planejamento, requisitos e ARQUITETURA v2, custos (report 09), modelo de dados e contratos, processamento de vídeo e áudio, Auto Scaling dos workers, smoke test das imagens, README e apresentação | #62, #63, #64, #73, #74, #86, #107, #90, #91 | [@vickminari](https://github.com/vickminari) |
+| José Victor | Planejamento, requisitos e ARQUITETURA v2, custos (report 09), modelo de dados e contratos, processamento de vídeo e áudio, Auto Scaling dos workers, smoke test das imagens, correções sob carga (deadlock do pool e escala por requisições), README e apresentação | #62, #63, #64, #73, #74, #86, #107, #129, #130, #90, #91 | [@vickminari](https://github.com/vickminari) |
 | Gabriel Lopes | Listagem, pesquisa, edição e exclusão, fila de processamento, worker, SQS, CloudFront, teardown | #70, #71, #72, #80, #84, #26 | [@G4brielLB](https://github.com/G4brielLB) |
-| Pedro Emanuel | Storage v2 com POST pré-assinado, processamento de imagens, upload com cota, bucket de mídia, roles e parâmetros `/proto2`, documento de testes e validação em produção | #67, #68, #69, #79, #81, #89 | [@PedroEmanuelMoreiraCarvalho](https://github.com/PedroEmanuelMoreiraCarvalho) |
+| Pedro Emanuel | Storage v2 com POST pré-assinado, processamento de imagens, upload com cota, bucket de mídia, roles e parâmetros `/proto2`, documento de testes e validação em produção, correção do upload de SVG | #67, #68, #69, #79, #81, #89, #131 | [@PedroEmanuelMoreiraCarvalho](https://github.com/PedroEmanuelMoreiraCarvalho) |
 | Thalys Yago | Página Meu Drive, visualização do arquivo, security groups da sprint 2, ALB, teste de carga | #75, #77, #82, #83, #88 | [@ThalysYago](https://github.com/ThalysYago) |
 | Jailson Zarur | Imagens no GHCR, camada de mídia e layout do Drive, tela de upload, player de vídeo, Auto Scaling do app, deploy por instance refresh e cutover | #65, #66, #76, #78, #85, #87 | [@jailsonzarur](https://github.com/jailsonzarur) |
 

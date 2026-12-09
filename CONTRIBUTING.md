@@ -112,5 +112,6 @@ Labels novas: `worker` (worker e processamento de mídia: fila, ffmpeg) e `perfo
 | 16 | Launch template e Auto Scaling da aplicação | #85 |
 | 17 | Auto Scaling dos workers pela fila | #86 |
 | 18 | Deploy por instance refresh e cutover da proto1 | #87 |
+| 19 | Health check tolerante e escala por requisições no ASG do app | #130 |
 
 O report 08 (teardown) continua na #26 e só é executado depois da nota.
