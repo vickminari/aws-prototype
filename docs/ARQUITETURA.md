@@ -4,7 +4,7 @@
 > **Equipe:** 5 integrantes (nomes e responsabilidades no `README.md`; tarefas nas [issues](https://github.com/vickminari/aws-prototype/issues)). Responsável pelo setup do repositório, pela conta AWS e pelo IAM: Victor.
 > **Prazos:** sprint 1 (1º protótipo: autenticação e perfil) entregue em 2026-11-16; **sprint 2** (2º protótipo: Sistema de Gerenciamento Multimídia, SGM) de **26/11 a 09/12/2026**, 14 dias corridos, com apresentação em 09/12. Ver seções 1.5 e 1.6 (com o resultado de cada sprint).
 > **Status deste documento:** fonte da verdade do projeto. Toda decisão nova ou alterada deve ser registrada aqui (seção 15) **no mesmo PR** que a implementa.
-> **Situação:** a sprint 1 foi conferida com o código, os scripts e os reports na revisão final (#25, 2026-11-15). A **sprint 2** foi conferida da mesma forma na revisão final (#90, 2026-12-08 e 2026-12-09): código, infraestrutura e deploy concluídos (#62–#87 e #107), mais as correções que o teste de carga motivou (#129 e #130) e a do upload de SVG (#131). O documento de testes e o checklist da sprint 2 estão em [`TESTES.md`](TESTES.md) e [`checklist_validacao.md`](checklist_validacao.md) (#89). Continuam em aberto, marcados com o número da issue: reteste de carga (#88), validação em produção ainda pendente no checklist (#89), apresentação (#91) e teardown (#26).
+> **Situação:** a sprint 1 foi conferida com o código, os scripts e os reports na revisão final (#25, 2026-11-15). A **sprint 2** foi conferida da mesma forma na revisão final (#90, 2026-12-08 e 2026-12-09): código, infraestrutura e deploy concluídos (#62–#87 e #107), mais as correções que o teste de carga motivou (#129 e #130) e a do upload de SVG (#131). O documento de testes e o checklist da sprint 2 estão em [`TESTES.md`](TESTES.md) e [`checklist_validacao.md`](checklist_validacao.md) (#89). O teste de carga (#88) e a validação em produção (#89) foram concluídos em 09/12 (resultados no `TESTES.md`). Continuam em aberto, marcados com o número da issue: apresentação (#91) e teardown (#26).
 
 ---
 
@@ -82,11 +82,11 @@ Os RNFs da ERS ("tempos aceitáveis a definir com o cliente") foram transformado
 
 | ID | Categoria | Critério | Como é verificado |
 |---|---|---|---|
-| RNF-01 | Desempenho | p95 de `GET /api/files` (50 itens) < 1 s com 20 usuários simultâneos | Locust (#88) |
-| RNF-02 | Desempenho | p95 de `POST /api/files/uploads` < 300 ms | Locust (#88) |
+| RNF-01 | Desempenho | p95 de `GET /api/files` (50 itens) < 1 s com 20 usuários simultâneos | Locust (#88): p95 de 90 ms, 0 falhas em 1.678 requisições ([TESTES.md](TESTES.md#teste-de-carga-issue-88)) |
+| RNF-02 | Desempenho | p95 de `POST /api/files/uploads` < 300 ms | Locust (#88): p95 de 49 ms |
 | RNF-03 | Desempenho | Imagem com miniatura pronta na resposta do `complete` (< 5 s para imagem de até 10 MB) | Teste de integração + validação em produção (#89) |
 | RNF-04 | Desempenho | Vídeo de 1 min em 1080p com versões prontas em < 3 min com worker ligado | Medido no report 17 (#86): vídeo de 1 min em 1080p pronto 1 min 3 s depois do upload; repetido na validação (#89) |
-| RNF-05 | Escalabilidade | Com CPU ou RAM > 80% por 3 min, o ASG do app lança instância; a nova instância fica InService em < 5 min | `stress-ng` + CloudWatch no report 16 (#85, CPU e RAM escalaram o grupo); Locust (#88), que levou à política por requisições (report 19, ADR-039) |
+| RNF-05 | Escalabilidade | Com CPU ou RAM > 80% por 3 min, o ASG do app lança instância; a nova instância fica InService em < 5 min | `stress-ng` + CloudWatch no report 16 (#85, CPU e RAM escalaram o grupo); Locust (#88): a rampa até 300 usuários escalou o grupo de 1 a 3 instâncias, sem falhas, depois das correções #129 e #130 (report 19, ADR-039) |
 | RNF-06 | Escalabilidade | Com mensagens na fila, o ASG de workers sai de 0 para 1 em < 5 min e volta a 0 após 10 min de fila vazia | Report 17 (#86): de 0 para 1 com a mensagem recebida em 3 min 27 s e volta a 0 ~12 min depois; CloudWatch (#88) |
 | RNF-07 | Segurança | 0 acessos a objetos de outro usuário nos testes (API → 404; S3 direto → `AccessDenied`) | Testes de IDOR (#70) + validação (#89) |
 | RNF-08 | Segurança | Bucket sem acesso público; URLs pré-assinadas de no máximo 1 h; HTTPS obrigatório | Validação em produção (#89) |
@@ -151,9 +151,9 @@ Nenhum plano B foi acionado: o RDS (report 04) e o S3 com a role da EC2 (reports
 | Transcodificação lenta | Vídeo de 1 min passando de 3 min | `-preset ultrafast`, vídeos curtos na demo e ação agendada com 1 worker ligado |
 | Internet ruim na apresentação | — | Prints dos reports e do checklist de validação |
 
-**Resultado (revisão final, #90):** todo o escopo obrigatório e o de decisão da equipe foi entregue, exceto o teardown por script (#26, depois da nota). O código ficou pronto dentro do feature freeze; a infraestrutura de escala atrasou: ALB, CloudFront, os dois ASGs, o deploy por instance refresh e o cutover entraram em 07–08/12 (#83–#87). Nenhum plano B foi acionado: o report 09 confirmou `t3.small` *unlimited* e `c7i-flex.large` no plano gratuito, a PoC da CloudFront funcionou com o cookie `__Host-` e o CSRF (#84) e o ASG do app ficou saudável na primeira tentativa (#85). Em aberto no fim da sprint: #88, #89, #91 e #26.
+**Resultado (revisão final, #90):** todo o escopo obrigatório e o de decisão da equipe foi entregue, exceto o teardown por script (#26, depois da nota). O código ficou pronto dentro do feature freeze; a infraestrutura de escala atrasou: ALB, CloudFront, os dois ASGs, o deploy por instance refresh e o cutover entraram em 07–08/12 (#83–#87). Nenhum plano B foi acionado: o report 09 confirmou `t3.small` *unlimited* e `c7i-flex.large` no plano gratuito, a PoC da CloudFront funcionou com o cookie `__Host-` e o CSRF (#84) e o ASG do app ficou saudável na primeira tentativa (#85). Em aberto no fim da sprint: #91 e #26.
 
-**Depois do teste de carga (09/12):** na rampa até 300 usuários da #88 a API travou com a CPU ociosa e o ASG trocou a instância três vezes sem acrescentar nenhuma. Duas correções foram feitas e implantadas na mesma manhã: o deadlock entre o threadpool e o pool do banco (#129, ADR-038) e a escala por requisições, o health check mais tolerante e 2 processos da API por instância (#130, report 19, ADR-039). A validação manual (#89) encontrou o upload de SVG recusado, corrigido na #131.
+**Depois do teste de carga (09/12):** na rampa até 300 usuários da #88 a API travou com a CPU ociosa e o ASG trocou a instância três vezes sem acrescentar nenhuma. Duas correções foram feitas e implantadas na mesma manhã: o deadlock entre o threadpool e o pool do banco (#129, ADR-038) e a escala por requisições, o health check mais tolerante e 2 processos da API por instância (#130, report 19, ADR-039). Com elas, a mesma rampa rodou sem falhas (49.488 requisições), e o grupo foi de 1 a 3 instâncias pelos alarmes de CPU e de requisições e voltou a 1 depois da carga (`TESTES.md`, #88). A validação manual (#89) encontrou o upload de SVG recusado, corrigido na #131.
 
 ---
 
@@ -511,7 +511,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   ├── alembic/                  # migrações (env.py com advisory lock no PostgreSQL, sprint 2)
 │   ├── tests/
 │   │   ├── conftest.py
-│   │   ├── load/                 # (sprint 2, pendente) locustfile.py do teste de carga (#88)
+│   │   ├── load/                 # (sprint 2) locustfile.py, sessao.py e preparar_usuarios.py do teste de carga (#88)
 │   │   ├── unit/
 │   │   └── integration/
 │   ├── Dockerfile                # (sprint 2) multi-target: api e worker (= api + ffmpeg)
@@ -1076,7 +1076,7 @@ O fluxo completo em produção é validado manualmente na #89 (`docs/checklist_v
 
 - **Ferramenta:** Locust, em `backend/tests/load/locustfile.py` (Python, a mesma linguagem do backend; fora do `pytest`, porque o arquivo não segue o padrão `test_*`).
 - **Cenário:** cada usuário virtual obtém o CSRF, faz login por cookie, lista arquivos (`GET /api/files?page_size=50`), abre detalhes e inicia/conclui uploads pequenos. Os usuários e arquivos de teste são criados antes, por script, para não depender de cliques.
-- **Metas:** RNF-01 e RNF-02 (p95), com 20 usuários simultâneos contra `https://<dist>.cloudfront.net`.
+- **Metas:** RNF-01 e RNF-02 (p95), com 20 usuários simultâneos contra `https://d650hdzjflpz8.cloudfront.net`.
 - **Escala:** para o RNF-05, a carga sobe até a CPU média do ASG passar de 80%; se o app não chegar lá, `stress-ng` via SSM Run Command numa instância comprova o gatilho de CPU e RAM. Para o RNF-06, um lote de vídeos curtos é enviado e o CloudWatch mostra o ASG de workers indo de 0 a N e voltando a 0.
 - **Cuidados de custo:** o teste não baixa vídeos (tráfego de saída) e dura poucos minutos por rodada.
 - **Evidências:** relatório HTML do Locust e prints dos gráficos do CloudWatch em `docs/TESTES.md` (#89).
