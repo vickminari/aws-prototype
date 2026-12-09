@@ -2,29 +2,29 @@
 
 > **Disciplina:** Tópicos em Engenharia de Software (Engenharia de Software aplicada à AWS) — UFPI
 > **Equipe:** 5 integrantes (nomes e responsabilidades no `README.md`; tarefas nas [issues](https://github.com/vickminari/aws-prototype/issues)). Responsável pelo setup do repositório, pela conta AWS e pelo IAM: Victor.
-> **Prazos:** sprint 1 (1º protótipo: autenticação e perfil) entregue em 2026-11-16; **sprint 2** (2º protótipo: Sistema de Gerenciamento Multimídia, SGM) de **26/11 a 09/12/2026**, 14 dias corridos, com apresentação em 09/12. Ver seções 1.5 e 1.6.
+> **Prazos:** sprint 1 (1º protótipo: autenticação e perfil) entregue em 2026-11-16; **sprint 2** (2º protótipo: Sistema de Gerenciamento Multimídia, SGM) de **26/11 a 09/12/2026**, 14 dias corridos, com apresentação em 09/12. Ver seções 1.5 e 1.6 (com o resultado de cada sprint).
 > **Status deste documento:** fonte da verdade do projeto. Toda decisão nova ou alterada deve ser registrada aqui (seção 15) **no mesmo PR** que a implementa.
-> **Situação:** a sprint 1 foi conferida com o código, os scripts e os reports na revisão final (#25, 2026-11-15). A **sprint 2 está em andamento**: o que ainda não foi implementado aparece marcado como **(planejado, #n)**, com o número da issue responsável. Quando a issue for concluída, a marcação sai no mesmo PR.
+> **Situação:** a sprint 1 foi conferida com o código, os scripts e os reports na revisão final (#25, 2026-11-15). A **sprint 2** foi conferida da mesma forma na revisão final (#90, 2026-12-08 e 2026-12-09): código, infraestrutura e deploy concluídos (#62–#87 e #107), mais as correções que o teste de carga motivou (#129 e #130) e a do upload de SVG (#131). O documento de testes e o checklist da sprint 2 estão em [`TESTES.md`](TESTES.md) e [`checklist_validacao.md`](checklist_validacao.md) (#89). O teste de carga (#88) e a validação em produção (#89) foram concluídos em 09/12 (resultados no `TESTES.md`). Continuam em aberto, marcados com o número da issue: apresentação (#91) e teardown (#26).
 
 ---
 
 ## Sumário
 
-1. Escopo e requisitos
-2. Visão geral da arquitetura
-3. Registro de decisões (resumo)
-4. Estrutura do repositório
-5. Backend
-6. Estratégia de testes (TDD simplificado)
-7. Frontend
-8. Infraestrutura AWS
-9. Deploy
-10. Documentação do projeto (padrão comum, código, AWS)
-11. Fluxo de trabalho Git e rastreabilidade
-12. Segurança
-13. Custos e cuidados com a conta
-14. Fora do escopo / evoluções futuras
-15. Log de decisões (ADRs)
+1. [Escopo e requisitos](#1-escopo-e-requisitos)
+2. [Visão geral da arquitetura](#2-visão-geral-da-arquitetura)
+3. [Registro de decisões (resumo)](#3-registro-de-decisões-resumo)
+4. [Estrutura do repositório](#4-estrutura-do-repositório)
+5. [Backend](#5-backend)
+6. [Estratégia de testes (TDD simplificado)](#6-estratégia-de-testes-tdd-simplificado)
+7. [Frontend](#7-frontend)
+8. [Infraestrutura AWS](#8-infraestrutura-aws)
+9. [Deploy](#9-deploy)
+10. [Documentação do projeto](#10-documentação-do-projeto)
+11. [Fluxo de trabalho Git e rastreabilidade](#11-fluxo-de-trabalho-git-e-rastreabilidade)
+12. [Segurança (checklist)](#12-segurança-checklist)
+13. [Custos e cuidados com a conta](#13-custos-e-cuidados-com-a-conta)
+14. [Fora do escopo / evoluções futuras](#14-fora-do-escopo--evoluções-futuras)
+15. [Log de decisões (ADRs)](#15-log-de-decisões-adrs)
 
 ---
 
@@ -58,36 +58,36 @@ A especificação completa, com prioridade e critério de aceite de cada requisi
 
 | Requisito | Resumo | Solução | Issues |
 |---|---|---|---|
-| RF-1.1, RF-1.2 | Registro e login (username e senha) | Entregues na sprint 1 (`/api/auth/*`) | — |
+| RF-1.1, RF-1.2 | Registro e login (username e senha) | Entregues na sprint 1 (`/api/auth/*`); na sprint 2, servidos pelo HTTPS da CloudFront | #84 |
 | RF-1.3 | Gerenciar o perfil (editar dados, trocar senha) | Entregue na sprint 1; a imagem de perfil passa para `users/{uid}/profile/` no bucket de mídia | #67, #79 |
-| RF-2.1 | Upload de imagens (JPEG, PNG, GIF, SVG, WebP), áudios (MP3, WAV, OGG, FLAC) e vídeos (MP4, AVI, MOV, WebM) | Upload direto ao S3 com **POST pré-assinado** em 3 passos, tipo real conferido por magic bytes, **cota de 100 MB** por usuário (seções 5.7, 5.12, 7.8) | #64, #67, #69, #76 |
-| RF-2.2 | Armazenamento seguro | Bucket privado (Block Public Access, SSE-S3), chaves por usuário, URLs pré-assinadas de no máximo 1 h, roles de mínimo privilégio | #79, #81 |
+| RF-2.1 | Upload de imagens (JPEG, PNG, GIF, SVG, WebP), áudios (MP3, WAV, OGG, FLAC) e vídeos (MP4, AVI, MOV, WebM) | Upload direto ao S3 com **POST pré-assinado** em 3 passos, tipo real conferido por magic bytes, **cota de 100 MB** por usuário (seções 5.7, 5.12, 7.8) | #64, #66, #67, #69, #76, #79 |
+| RF-2.2 | Armazenamento seguro | Bucket privado (Block Public Access, SSE-S3), chaves por usuário, URLs pré-assinadas de no máximo 1 h, roles de mínimo privilégio | #67, #79, #81 |
 | RF-2.3 | Visualizar objetos existentes | `GET /api/files/{id}` + página de visualização | #70, #77 |
 | RF-2.4 | Editar informações e conteúdo (renomear, descrição, tags) | `PATCH /api/files/{id}` (nome, descrição, tags, gênero); trocar o conteúdo = excluir e enviar de novo (ADR-029) | #70, #77 |
 | RF-2.5 | Excluir objetos | `DELETE /api/files/{id}` apaga original, miniatura e versões e devolve a cota | #70, #77 |
-| RF-2.6, RF-2.7 | Miniatura automática da imagem, usada nas listagens | Pillow, gerada na conclusão do upload (ADR-024) | #68, #69, #75 |
+| RF-2.6, RF-2.7 | Miniatura automática da imagem, usada nas listagens | Pillow, gerada na conclusão do upload (ADR-024) | #68, #69, #70, #75 |
 | Propriedades da imagem | Nome, tamanho, data de upload, MIME, dimensões, profundidade de cor, DPI, EXIF (câmera, exposição, data, GPS), descrição, tags | Tabelas `media_objects` + `image_metadata` (seção 5.4) | #64, #68 |
-| RF-2.8, RF-2.9 | Miniatura do vídeo a partir do 1º quadro | `ffmpeg` no worker | #72, #73 |
+| RF-2.8, RF-2.9 | Miniatura do vídeo a partir do 1º quadro | `ffmpeg` no worker; usada na grade e como pôster do player | #72, #73, #75, #78 |
 | RF-2.10 | Versões 1080p, 720p e 480p | Worker com `ffmpeg`, sem upscale (ADR-023) | #72, #73, #86 |
-| RF-2.11 | Versões associadas ao original, seleção da qualidade na reprodução, padrão 1080p | Tabela `media_variants` + player com seletor de qualidade | #73, #78 |
+| RF-2.11 | Versões associadas ao original, seleção da qualidade na reprodução, padrão 1080p | Tabela `media_variants` + player com seletor de qualidade | #70, #73, #78 |
 | Propriedades do vídeo | Duração, resolução, fps, codecs de vídeo e áudio, taxa de bits, local da miniatura, versões geradas e locais, descrição, tags, gênero | `video_metadata` + `media_variants` + `media_objects` | #64, #73 |
-| Propriedades do áudio | Duração, taxa de bits, taxa de amostragem, canais, descrição, tags, gênero | `audio_metadata` (ffprobe no worker) | #64, #74 |
+| RF-2.12, propriedades do áudio | Duração, taxa de bits, taxa de amostragem, canais, descrição, tags, gênero | `audio_metadata` (ffprobe no worker) | #64, #74 |
 | RF-3.1, RF-3.2 | Pesquisa por palavras-chave na descrição, no nome e nas tags | Coluna `search_text` normalizada (minúsculas, sem acento) e parâmetro `q` | #70, #75 |
 | RF-4.1 a RF-4.3 | Listar todos, por tipo e combinando com a pesquisa | `GET /api/files?type=&q=&tag=&sort=&page=`; "todos" = todos os objetos **do usuário logado** (ADR-029) | #70, #75 |
 | RF-5.1, RF-5.2 | Selecionar um objeto e exibir conteúdo e detalhes conforme o tipo | Página de visualização com `<img>`, `<audio>` e `<video>` | #77, #78 |
 
 ### 1.3 Requisitos não funcionais mensuráveis
 
-Os RNFs da ERS ("tempos aceitáveis a definir com o cliente") foram transformados em critérios testáveis. Detalhes e método de medição em [`REQUISITOS.md`](REQUISITOS.md) e [`TESTES.md`](TESTES.md) (#89).
+Os RNFs da ERS ("tempos aceitáveis a definir com o cliente") foram transformados em critérios testáveis. Detalhes e método de medição em [`REQUISITOS.md`](REQUISITOS.md) e em [`TESTES.md`](TESTES.md) (#89).
 
 | ID | Categoria | Critério | Como é verificado |
 |---|---|---|---|
-| RNF-01 | Desempenho | p95 de `GET /api/files` (50 itens) < 1 s com 20 usuários simultâneos | Locust (#88) |
-| RNF-02 | Desempenho | p95 de `POST /api/files/uploads` < 300 ms | Locust (#88) |
+| RNF-01 | Desempenho | p95 de `GET /api/files` (50 itens) < 1 s com 20 usuários simultâneos | Locust (#88): p95 de 90 ms, 0 falhas em 1.678 requisições ([TESTES.md](TESTES.md#teste-de-carga-issue-88)) |
+| RNF-02 | Desempenho | p95 de `POST /api/files/uploads` < 300 ms | Locust (#88): p95 de 49 ms |
 | RNF-03 | Desempenho | Imagem com miniatura pronta na resposta do `complete` (< 5 s para imagem de até 10 MB) | Teste de integração + validação em produção (#89) |
-| RNF-04 | Desempenho | Vídeo de 1 min em 1080p com versões prontas em < 3 min com worker ligado | Validação em produção (#89) |
-| RNF-05 | Escalabilidade | Com CPU ou RAM > 80% por 3 min, o ASG do app lança instância; a nova instância fica InService em < 5 min | Locust + CloudWatch (#88) |
-| RNF-06 | Escalabilidade | Com mensagens na fila, o ASG de workers sai de 0 para 1 em < 5 min e volta a 0 após 10 min de fila vazia | CloudWatch (#88) |
+| RNF-04 | Desempenho | Vídeo de 1 min em 1080p com versões prontas em < 3 min com worker ligado | Medido no report 17 (#86): vídeo de 1 min em 1080p pronto 1 min 3 s depois do upload; repetido na validação (#89) |
+| RNF-05 | Escalabilidade | Com CPU ou RAM > 80% por 3 min, o ASG do app lança instância; a nova instância fica InService em < 5 min | `stress-ng` + CloudWatch no report 16 (#85, CPU e RAM escalaram o grupo); Locust (#88): a rampa até 300 usuários escalou o grupo de 1 a 3 instâncias, sem falhas, depois das correções #129 e #130 (report 19, ADR-039) |
+| RNF-06 | Escalabilidade | Com mensagens na fila, o ASG de workers sai de 0 para 1 em < 5 min e volta a 0 após 10 min de fila vazia | Report 17 (#86): de 0 para 1 com a mensagem recebida em 3 min 27 s e volta a 0 ~12 min depois; CloudWatch (#88) |
 | RNF-07 | Segurança | 0 acessos a objetos de outro usuário nos testes (API → 404; S3 direto → `AccessDenied`) | Testes de IDOR (#70) + validação (#89) |
 | RNF-08 | Segurança | Bucket sem acesso público; URLs pré-assinadas de no máximo 1 h; HTTPS obrigatório | Validação em produção (#89) |
 | RNF-09 | Usabilidade | Interface responsiva (360 px a 1440 px), estados de carregando, erro e vazio em toda tela | Testes de frontend + checklist (#89) |
@@ -138,8 +138,8 @@ Nenhum plano B foi acionado: o RDS (report 04) e o S3 com a role da EC2 (reports
 | Prioridade | Itens |
 |---|---|
 | **Obrigatório** (ERS e arquitetura de referência) | RF-1 a RF-5; miniaturas; versões 1080p/720p/480p; processamento em segundo plano; ALB + Auto Scaling por CPU/RAM; S3 privado com prefixos por usuário e URLs pré-assinadas; RDS; documentos de requisitos, arquitetura e testes; teste de carga |
-| **Planejado** (decisão da equipe) | CloudFront com HTTPS; SQS + DLQ; ASG de workers escalando pelo backlog; upload direto ao S3; cota de 100 MB; imagens no GHCR + instance refresh; CloudWatch Agent; logs no CloudWatch Logs; teste de IDOR; teardown por script |
-| **Lista de corte** (sai primeiro se faltar tempo) | Reprocessar arquivo com falha; capa embutida do áudio; visualização em lista (fica só a grade); autocomplete de tags |
+| **Decisão da equipe** (entregue) | CloudFront com HTTPS; SQS + DLQ; ASG de workers escalando pelo backlog; upload direto ao S3; cota de 100 MB; imagens no GHCR + instance refresh; CloudWatch Agent; logs no CloudWatch Logs; teste de IDOR; teardown por script (pendente, #26) |
+| **Lista de corte** (sai primeiro se faltar tempo) | Reprocessar arquivo com falha, visualização em lista (fica só a grade) e autocomplete de tags: **cortados**. Capa embutida do áudio: **entregue** (#74, ADR-034) |
 
 **Plano B:**
 
@@ -151,31 +151,35 @@ Nenhum plano B foi acionado: o RDS (report 04) e o S3 com a role da EC2 (reports
 | Transcodificação lenta | Vídeo de 1 min passando de 3 min | `-preset ultrafast`, vídeos curtos na demo e ação agendada com 1 worker ligado |
 | Internet ruim na apresentação | — | Prints dos reports e do checklist de validação |
 
+**Resultado (revisão final, #90):** todo o escopo obrigatório e o de decisão da equipe foi entregue, exceto o teardown por script (#26, depois da nota). O código ficou pronto dentro do feature freeze; a infraestrutura de escala atrasou: ALB, CloudFront, os dois ASGs, o deploy por instance refresh e o cutover entraram em 07–08/12 (#83–#87). Nenhum plano B foi acionado: o report 09 confirmou `t3.small` *unlimited* e `c7i-flex.large` no plano gratuito, a PoC da CloudFront funcionou com o cookie `__Host-` e o CSRF (#84) e o ASG do app ficou saudável na primeira tentativa (#85). Em aberto no fim da sprint: #91 e #26.
+
+**Depois do teste de carga (09/12):** na rampa até 300 usuários da #88 a API travou com a CPU ociosa e o ASG trocou a instância três vezes sem acrescentar nenhuma. Duas correções foram feitas e implantadas na mesma manhã: o deadlock entre o threadpool e o pool do banco (#129, ADR-038) e a escala por requisições, o health check mais tolerante e 2 processos da API por instância (#130, report 19, ADR-039). Com elas, a mesma rampa rodou sem falhas (49.488 requisições), e o grupo foi de 1 a 3 instâncias pelos alarmes de CPU e de requisições e voltou a 1 depois da carga (`TESTES.md`, #88). A validação manual (#89) encontrou o upload de SVG recusado, corrigido na #131.
+
 ---
 
 ## 2. Visão geral da arquitetura
 
-### 2.1 Diagrama da infraestrutura (sprint 2, alvo)
+### 2.1 Diagrama da infraestrutura (sprint 2, em produção)
 
-Recursos da sprint 2 em construção (reports 09 a 18); o que foi reaproveitado da sprint 1 mantém o nome `proto1-*`. Endereço público: **`https://<dist>.cloudfront.net`**, definido quando a distribuição for criada (#84).
+Recursos da sprint 2 criados nos reports 09 a 18; o que foi reaproveitado da sprint 1 mantém o nome `proto1-*`. Endereço público: **`https://d650hdzjflpz8.cloudfront.net`** (`proto2-cdn`, `E1E4PFN2G17WF5`).
 
 ```mermaid
 flowchart LR
-    U["Usuário / Navegador"] -- "HTTPS :443" --> CF["CloudFront proto2-cdn<br/>domínio *.cloudfront.net<br/>certificado padrão"]
+    U["Usuário / Navegador"] -- "HTTPS :443" --> CF["CloudFront proto2-cdn (E1E4PFN2G17WF5)<br/>d650hdzjflpz8.cloudfront.net<br/>certificado padrão"]
     DEV["Equipe<br/>console AWS / CloudShell"] -. "Session Manager<br/>(sem porta 22)" .-> APPS
     GHA["GitHub Actions"] -- "push por SHA" --> GHCR[("GHCR<br/>imagens api, worker e web")]
 
     subgraph AWS["AWS — us-east-2 — projeto proto-tes"]
       subgraph VPC["VPC proto1-vpc 10.0.0.0/16 (sem NAT)"]
         IGW["Internet Gateway<br/>proto1-igw"]
-        ALB["ALB proto2-alb<br/>public-a + public-b<br/>proto2-sg-alb: 80 só da CloudFront"]
+        ALB["ALB proto2-alb<br/>proto2-alb-516917016.us-east-2.elb.amazonaws.com<br/>public-a + public-b<br/>proto2-sg-alb: 80 só da CloudFront"]
 
-        subgraph APPS["ASG proto2-asg-app (1 a 3) — subnets públicas A/B — proto2-sg-app"]
-          APP1["EC2 t3.small<br/>web: Nginx (SPA + proxy /api)<br/>api: FastAPI"]
-          APP2["EC2 extra<br/>criada se CPU ou RAM > 80%"]
+        subgraph APPS["ASG proto2-asg-app (1 a 3, lt-0c7fe1b73c6f2c303) — subnets públicas A/B — proto2-sg-app"]
+          APP1["EC2 t3.small unlimited<br/>web: Nginx (SPA + proxy /api)<br/>api: FastAPI"]
+          APP2["EC2 extra<br/>criada pelo target tracking (CPU ou RAM em 80%, ou requisições)"]
         end
 
-        subgraph WORKERS["ASG proto2-asg-worker (0 a 3) — subnets públicas A/B — proto2-sg-worker (sem inbound)"]
+        subgraph WORKERS["ASG proto2-asg-worker (0 a 3, lt-0855f22bc0248e9c1) — subnets públicas A/B — proto2-sg-worker (sem inbound)"]
           W1["EC2 c7i-flex.large<br/>worker: ffmpeg e ffprobe"]
         end
 
@@ -186,7 +190,7 @@ flowchart LR
         S3EP["VPC Endpoint Gateway<br/>proto1-s3-endpoint"]
       end
 
-      S3[("S3 proto2-media-SUFIXO<br/>users/uid/images, audios, videos, profile")]
+      S3[("S3 proto2-media-grupob31641132<br/>users/uid/images, audios, videos, profile")]
       SQS[["SQS proto2-media-jobs<br/>+ proto2-media-jobs-dlq"]]
       SSM["SSM Parameter Store<br/>/proto2/prod/*"]
       CW["CloudWatch<br/>métricas, alarmes e Logs"]
@@ -206,14 +210,14 @@ flowchart LR
     GHCR -. "docker pull" .-> WORKERS
     SSM -. "load-env.sh gera o .env" .-> APPS
     SSM -. "load-env.sh gera o .env" .-> WORKERS
-    CW -. "escala por CPU e RAM" .-> APPS
+    CW -. "escala por CPU, RAM e requisições" .-> APPS
     CW -. "escala pelo backlog da fila" .-> WORKERS
 ```
 
 | Requisito de infraestrutura | Onde aparece no diagrama |
 |---|---|
 | Balanceador de carga | `proto2-alb` nas duas subnets públicas, alcançável só pela CloudFront (SG por prefix list + header secreto) |
-| Auto Scaling da aplicação | `proto2-asg-app`, 1 a 3 instâncias, escala se CPU ou RAM > 80% (RAM pelo CloudWatch Agent) |
+| Auto Scaling da aplicação | `proto2-asg-app`, 1 a 3 instâncias, escala se CPU ou RAM > 80% (RAM pelo CloudWatch Agent) ou acima de 1.200 requisições/min por instância (ADR-039) |
 | Processamento em segundo plano | `proto2-media-jobs` (SQS) consumida por `proto2-asg-worker`, que escala pelo número de mensagens na fila (ADR-021) |
 | S3 com prefixos por usuário | `proto2-media-<sufixo>`, chaves `users/{uid}/...`, acesso só por URL pré-assinada |
 | RDS | `proto1-db` reaproveitado; o SG passa a aceitar os SGs do app e do worker |
@@ -267,7 +271,7 @@ flowchart LR
 
 ### 2.3 Fluxo de uma requisição autenticada
 
-Sessão em cookie `HttpOnly` com proteção CSRF (ADR-010). O exemplo é uma escrita (`PATCH`); uma leitura (`GET`) só dispensa o header CSRF. Na sprint 2 a requisição passa por CloudFront e ALB antes do Nginx; o cookie `__Host-access_token` fica vinculado ao domínio `<dist>.cloudfront.net` (ADR-020).
+Sessão em cookie `HttpOnly` com proteção CSRF (ADR-010). O exemplo é uma escrita (`PATCH`); uma leitura (`GET`) só dispensa o header CSRF. Na sprint 2 a requisição passa por CloudFront e ALB antes do Nginx; o cookie `__Host-access_token` fica vinculado ao domínio `d650hdzjflpz8.cloudfront.net` (ADR-020).
 
 ```mermaid
 sequenceDiagram
@@ -287,16 +291,16 @@ sequenceDiagram
     N->>C: proxy_pass http://api:8000
     C->>C: require_csrf (Origin confiável + token assinado e vinculado ao jti)
     C->>C: get_current_user (lê o cookie, valida o JWT, checa revogação)
-    C->>S: file_service.update_file(db, user, file_id, payload)
+    C->>S: file_service.update_file(db, storage, user, file_id, payload)
     S->>M: busca filtrando por owner_id, altera nome/descrição/tags
     M->>DB: SELECT / UPDATE
     DB-->>M: ok
     M-->>S: MediaObject
-    S-->>C: MediaObject (+ URLs pré-assinadas)
+    S-->>C: FileDetail (+ URLs pré-assinadas)
     C-->>B: 200 FileDetail (schema Pydantic = View)
 ```
 
-### 2.4 Upload em 3 passos (planejado, #67, #69, #76)
+### 2.4 Upload em 3 passos (#67, #69, #76)
 
 O arquivo vai do navegador **direto para o S3** por um POST pré-assinado (ADR-022); a API só autoriza, reserva a cota e confere o resultado.
 
@@ -316,10 +320,11 @@ sequenceDiagram
     A->>DB: INSERT media_objects (status pending_upload)
     A-->>B: 201 {file_id, upload: {url, fields}, expires_in}
     B->>S3: POST multipart (fields + arquivo), axios sem cookie e sem CSRF, com progresso
-    S3-->>B: 204 (policy confere key, Content-Type e content-length-range)
+    S3-->>B: 204 (grava em users/_pending/..., policy confere key, Content-Type e content-length-range)
     B->>A: POST /api/files/{id}/complete
-    A->>S3: HEAD + GET Range bytes=0-63
+    A->>S3: HEAD + GET Range bytes=0-63 em users/_pending/...
     A->>A: detecta o tipo real (magic bytes) e ajusta a cota ao tamanho real
+    A->>S3: CopyObject para a chave definitiva users/uid/...
     alt imagem
         A->>S3: GET original, PUT miniatura
         A->>DB: image_metadata, status ready
@@ -346,7 +351,7 @@ sequenceDiagram
     Q-->>W: {file_id, media_type: video}
     W->>DB: UPDATE status = processing, attempts + 1 WHERE status IN (queued, processing)
     W->>S3: GET original → arquivo temporário
-    W->>W: ffprobe (propriedades); duração > 10 min → failed VIDEO_TOO_LONG
+    W->>W: ffprobe (propriedades), duração > 10 min → failed VIDEO_TOO_LONG
     loop a cada 10 min enquanto processa
         W->>Q: ChangeMessageVisibility (heartbeat)
     end
@@ -357,7 +362,7 @@ sequenceDiagram
     Note over Q,DLQ: Erro transitório: a mensagem não é apagada e volta após o visibility timeout.<br/>No 3º recebimento com falha o objeto fica failed (PROCESSING_ERROR) e a mensagem vai para a DLQ.
 ```
 
-### 2.6 Fluxo do deploy (planejado, #65, #87)
+### 2.6 Fluxo do deploy (#65, #87)
 
 Imagens imutáveis no GHCR, com tag = SHA do commit; o Auto Scaling troca as instâncias (ADR-025). Detalhes na seção 9.4.
 
@@ -372,14 +377,16 @@ sequenceDiagram
     participant E as EC2 nova
 
     D->>G: merge do PR dev → main
-    G->>G: CI verde (ruff, pytest, vitest, build)
-    G->>G: smoke test das 3 imagens (#107)
+    G->>G: images.yml: smoke test das 3 imagens (#107), o ci.yml roda em paralelo
     G->>R: push aws-prototype-api, -worker e -web com tag SHA
     D->>C: IMAGE_TAG=<sha> bash infra/scripts/18_deploy.sh
+    C->>R: confere as imagens api, web e worker com a tag SHA
+    C->>G: compara SHA novo × atual (migrações em backend/alembic/versions/)
     C->>P: put-parameter /proto2/prod/IMAGE_TAG
-    C->>A: start-instance-refresh (MinHealthy 100%, MaxHealthy 200%)
+    C->>A: start-instance-refresh (MinHealthy 100%, MaxHealthy 200%, SkipMatching false), só nos grupos com instâncias
+    C->>C: curl por segundo em /api/health pela CloudFront até o refresh terminar
     A->>E: lança instância pelo launch template
-    E->>P: load-env.sh (/proto2/prod/) → .env
+    E->>P: lê IMAGE_TAG, checkout do SHA e load-env.sh (/proto2/prod/) → .env
     E->>R: docker compose pull (tag SHA)
     E->>E: api: alembic upgrade head (com advisory lock)
     E-->>A: saudável no target group (/api/health/live)
@@ -397,22 +404,27 @@ sequenceDiagram
 | Arquitetura do código | MVC + Service (View–Controller–Service–Model) + worker como ponto de entrada fino | Clean Architecture completa | Separa regra de negócio sem burocracia excessiva; o worker reaproveita os mesmos services e models |
 | Banco | **RDS PostgreSQL** + SQLAlchemy 2 + Alembic | DynamoDB, SQLite | Dados relacionais com unicidade; SQLite nos testes; RDS exercita subnets privadas e SG (ADR-001) |
 | Autenticação | JWT HS256 em cookie `HttpOnly` com proteção CSRF (ADR-010) | Bearer em `localStorage`, sessão no servidor | Stateless (qualquer instância do ASG valida); o cookie `HttpOnly` impede que um XSS leia o token |
-| Logout | Revogação no servidor (lista de `jti` revogados) | Apenas apagar token no cliente | Logout "de verdade"; a tabela fica no RDS, compartilhada pelas instâncias |
+| Logout | Revogação no servidor (lista de `jti` revogados) (ADR-002) | Apenas apagar token no cliente | Logout "de verdade"; a tabela fica no RDS, compartilhada pelas instâncias |
 | Hash de senha | Argon2id via `pwdlib` | bcrypt via passlib | `passlib` sem manutenção |
 | Arquivos | S3 privado + URLs pré-assinadas; chaves `users/{uid}/...` | Bucket público, disco da EC2 | Segurança e aplicação sem estado |
 | Upload | **POST pré-assinado direto ao S3** em 3 passos, com reserva atômica de cota (ADR-022) | Upload passando pela API | O S3 impõe o tamanho; sem limites de corpo e timeout de CloudFront, ALB e Nginx; a API não carrega 100 MB na memória |
 | Cota | 100 MB por usuário, só os originais contam (ADR-022) | Contar também miniaturas e versões | O usuário sabe o tamanho antes de enviar; versões não podem estourar a cota depois |
-| Processamento | Imagem na conclusão do upload; áudio e vídeo no **worker** via SQS (ADR-021, ADR-024) | Tudo síncrono na API; AWS MediaConvert | Vídeo leva minutos e não pode prender uma requisição; MediaConvert é pago por minuto e esconderia o ASG de processamento |
+| Processamento | Imagem na conclusão do upload; áudio e vídeo no **worker** via SQS (ADR-021, ADR-024, ADR-033, ADR-034) | Tudo síncrono na API; AWS MediaConvert | Vídeo leva minutos e não pode prender uma requisição; MediaConvert é pago por minuto e esconderia o ASG de processamento |
 | Fila | **SQS** standard + DLQ; workers por *pull*, sem balanceador (ADR-021) | RabbitMQ numa EC2; um 2º ALB na frente dos workers | Serviço gerenciado; a fila já distribui o trabalho e segura picos |
 | Ferramentas de mídia | **Pillow** (EXIF nativo), **defusedxml** (SVG), **filetype** (magic bytes), **FFmpeg/ffprobe** por `subprocess` | pyvips, PyAV, ImageMagick | Padrão da indústria, sugeridos pelo professor; pyvips só compensa em imagens enormes; PyAV exigiria escrever o laço de codificação |
-| Vídeo | Original compatível e ≤ 1080 é a versão de topo; incompatível vira MP4 H.264/AAC; sem upscale (ADR-023) | "1080p é sempre o original" | AVI e codecs antigos não tocam no navegador; não faz sentido "aumentar" um vídeo de 480p |
+| Vídeo | Original compatível e ≤ 1080 é a versão de topo; incompatível vira MP4 H.264/AAC; sem upscale (ADR-023, ADR-033) | "1080p é sempre o original" | AVI e codecs antigos não tocam no navegador; não faz sentido "aumentar" um vídeo de 480p |
 | Credenciais AWS nas instâncias | IAM Role (instance profile), uma por função (app e worker) | Access keys no `.env` | Nunca existem chaves em arquivo; mínimo privilégio por função |
-| Segredos da aplicação | SSM Parameter Store (SecureString), caminho `/proto2/prod/` | Secrets Manager, `.env` commitado | Parameter Store padrão é gratuito |
+| Segredos da aplicação | SSM Parameter Store (SecureString), caminho `/proto2/prod/` (ADR-014) | Secrets Manager, `.env` commitado | Parameter Store padrão é gratuito |
 | Frontend | React + TypeScript + Vite, interface no estilo "Drive" | CRA, Next.js | SPA simples; layout conhecido pelos usuários |
 | HTTPS | **CloudFront** com certificado padrão `*.cloudfront.net` na frente do ALB (ADR-020) | ALB + ACM com domínio próprio; Let's Encrypt atrás do ALB | Sem domínio comprado e sem custo; mantém o cookie `Secure` |
-| Balanceamento e escala | ALB + ASG do app por CPU e RAM (80%); ASG de workers pelo backlog da fila (ADR-021, ADR-028) | Uma EC2 maior; escalar workers por CPU | Exigência da especificação; um job de vídeo já usa 100% da CPU, então CPU não indica demanda |
-| Deploy | Imagens no **GHCR** por SHA + **instance refresh** do ASG (ADR-025) | Build na EC2 (sprint 1, ADR-015); ECR | Instância nova sobe em minutos e na mesma versão das outras; GHCR é gratuito para repositório público e dispensa credencial AWS no CI |
+| Balanceamento e escala | ALB + ASG do app por CPU e RAM (80%) e por requisições por instância; ASG de workers pelo backlog da fila (ADR-021, ADR-028, ADR-035, ADR-036, ADR-039) | Uma EC2 maior; escalar workers por CPU | Exigência da especificação; um job de vídeo já usa 100% da CPU, então CPU não indica demanda |
+| Deploy | Imagens no **GHCR** por SHA + **instance refresh** do ASG (ADR-025, ADR-037) | Build na EC2 (sprint 1, ADR-015); ECR | Instância nova sobe em minutos e na mesma versão das outras; GHCR é gratuito para repositório público e dispensa credencial AWS no CI |
 | Rede das instâncias | App e workers em subnets públicas, sem inbound da internet (ADR-026) | Subnets privadas com NAT ou VPC endpoints de interface | NAT custa ~US$ 32/mês e cada endpoint de interface ~US$ 7/mês por AZ |
+| Merge | Merge commit; squash e rebase desabilitados (ADR-003) | Squash | Preserva a autoria e a sequência TDD dos commits |
+| Health check e migrações | `/api/health/live` sem banco no ALB e no ASG; advisory lock no Alembic; pool 3 + 2 com as sessões limitadas no event loop (ADR-027, ADR-038) | Health com banco; migração manual | Oscilação do RDS não derruba o grupo; instâncias subindo juntas não migram duas vezes |
+| Arquivo de outro usuário | RF-2.4 como edição de metadados; arquivo de outro usuário → 404 (ADR-029) | Rota de substituição do conteúdo; 403 | Atende a ERS sem reprocessar; o 404 não revela que o arquivo existe |
+| Services sem FastAPI | Services novos recebem `BinaryIO` ou caminho de arquivo (ADR-030) | `UploadFile` no service (ADR-016) | Os mesmos services servem a API e o worker |
+| Custo | Escala agendada como padrão da sprint (ADR-032) | Tudo ligado 24/7 | Cabe no Budget de US$ 40 |
 | Infra como código | Reports `.md` + scripts AWS CLI lineares | Terraform, só console | Equilíbrio entre aprendizado do console e reprodutibilidade |
 | Região | `us-east-2` (Ohio) | — | **Imposta pela AWS** (ADR-008) |
 | Acesso às instâncias | SSM Session Manager (porta 22 fechada, sem key pair) | SSH com chave | Sem porta aberta e com registro no CloudTrail (ADR-004) |
@@ -441,7 +453,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   ├── aws/
 │   │   ├── TEMPLATE_report.md
 │   │   ├── report_00 … report_07 # sprint 1 (conta, VPC, SGs, S3/role, RDS, SSM, EC2, deploy)
-│   │   ├── report_08_teardown.md # teardown dos dois protótipos (#26, reescopada)
+│   │   ├── report_08_teardown.md # (pendente) teardown dos dois protótipos (#26, reescopada)
 │   │   ├── report_09_plano_custos_sprint2.md   # (sprint 2) #63
 │   │   ├── report_10_s3_media.md               # (sprint 2) #79
 │   │   ├── report_11_sqs.md                    # (sprint 2) #80
@@ -464,6 +476,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   │   ├── security.py       # hash de senha e JWT (funções puras)
 │   │   │   ├── csrf.py           # tokens CSRF assinados (HMAC), sem camada HTTP
 │   │   │   ├── origins.py        # normalização de origens (CSRF e CORS)
+│   │   │   ├── text.py           # (sprint 2) normalização sem acento para a busca (#70)
 │   │   │   └── exceptions.py     # exceções de domínio (novas na sprint 2)
 │   │   ├── models/               # MODEL: entidades SQLAlchemy
 │   │   │   ├── user.py           # + storage_used_bytes (sprint 2)
@@ -474,7 +487,9 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   │   └── file.py           # (sprint 2) UploadInit, UploadTicket, FileSummary, FileDetail, FilePage, ...
 │   │   ├── services/             # SERVICE: regras de negócio
 │   │   │   ├── auth_service.py, user_service.py, health_service.py
-│   │   │   ├── file_service.py   # (sprint 2) listar, pesquisar, detalhar, editar, excluir, uso da cota
+│   │   │   ├── file_service.py   # (sprint 2) listar, pesquisar, detalhar, editar, excluir
+│   │   │   ├── quota_service.py  # (sprint 2) reserva atômica, devolução e uso da cota (#64/#69)
+│   │   │   ├── processing_service.py # (sprint 2) job do worker: reservar, processar vídeo/áudio, gravar (#72)
 │   │   │   ├── upload_service.py # (sprint 2) iniciar, concluir, reservar cota, uploads abandonados
 │   │   │   ├── media_types.py    # (sprint 2) tipos aceitos e detecção por magic bytes (filetype + SVG)
 │   │   │   ├── processing/       # (sprint 2) funções puras: caminho → dados extraídos + arquivos gerados
@@ -483,10 +498,11 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   │   │   ├── audio.py      # propriedades do áudio, capa embutida
 │   │   │   │   └── ffmpeg.py     # chamadas a ffmpeg/ffprobe (subprocess, timeout)
 │   │   │   ├── queue/            # (sprint 2) QueueService: base.py, sqs.py, memory.py, __init__.py (fábrica)
-│   │   │   └── storage/          # (sprint 2: v2) base.py, local.py, s3.py: POST pré-assinado, HEAD, range, ...
+│   │   │   └── storage/          # (sprint 2: v2) base.py, local.py, s3.py, keys.py: POST pré-assinado, HEAD, cópia, range, ...
 │   │   ├── controllers/          # CONTROLLER: routers FastAPI (finos)
 │   │   │   ├── auth_controller.py, user_controller.py, health_controller.py
 │   │   │   ├── file_controller.py # (sprint 2) rotas /api/files
+│   │   │   ├── local_storage_controller.py # (sprint 2) dev: _local-upload e /api/media (só storage local)
 │   │   │   ├── auth_cookies.py, auth_session.py, csrf_http.py
 │   │   ├── worker/               # (sprint 2) ponto de entrada do worker: python -m app.worker
 │   │   │   ├── __main__.py       # lê config, instala o tratamento de SIGTERM, chama o runner
@@ -495,8 +511,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   ├── alembic/                  # migrações (env.py com advisory lock no PostgreSQL, sprint 2)
 │   ├── tests/
 │   │   ├── conftest.py
-│   │   ├── fixtures/             # (sprint 2) amostras pequenas: imagem com EXIF, SVG, áudio, vídeo gerado
-│   │   ├── load/                 # (sprint 2) locustfile.py do teste de carga (#88)
+│   │   ├── load/                 # (sprint 2) locustfile.py, sessao.py e preparar_usuarios.py do teste de carga (#88)
 │   │   ├── unit/
 │   │   └── integration/
 │   ├── Dockerfile                # (sprint 2) multi-target: api e worker (= api + ffmpeg)
@@ -527,7 +542,8 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │   │   ├── 16_asg_app.sh         # (sprint 2) #85
 │   │   ├── 17_asg_worker.sh      # (sprint 2) #86
 │   │   ├── 18_deploy.sh          # (sprint 2) #87: grava IMAGE_TAG e dispara o instance refresh
-│   │   └── 99_teardown.sh        # (sprint 2) #26: lista e apaga por tag, com dry-run
+│   │   ├── 19_app_resiliencia.sh # (sprint 2) #130: health check tolerante e escala por requisições
+│   │   └── 99_teardown.sh        # (sprint 2, pendente) #26: lista e apaga por tag, com dry-run
 │   ├── ec2/
 │   │   ├── user-data.sh          # bootstrap da proto1-app (sprint 1)
 │   │   ├── user-data-app.sh      # (sprint 2) bootstrap das instâncias do ASG do app
@@ -542,11 +558,13 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 │       ├── ec2-trust-policy.json # quem pode assumir as roles (ec2.amazonaws.com), usado pelas três roles
 │       ├── ec2-app-policy.json   # role da sprint 1
 │       ├── app-role-policy.json  # (sprint 2) proto2-app-role
+│       ├── media-bucket-lifecycle.json # (sprint 2) #79: expira users/_pending/ e multipart incompleto
 │       └── worker-role-policy.json # (sprint 2) proto2-worker-role
 ├── docker-compose.yml            # dev local: db, api, elasticmq e worker (sprint 2)
 ├── docker-compose.app.yml        # (sprint 2) produção nas instâncias do app: api + web, imagens do GHCR
 ├── docker-compose.worker.yml     # (sprint 2) produção nas instâncias de worker
 ├── .github/
+│   ├── scripts/smoke-test.sh     # (sprint 2) smoke test das imagens (#107)
 │   ├── workflows/
 │   │   ├── ci.yml                # lint, testes e build (ffmpeg instalado no job do backend na sprint 2)
 │   │   └── images.yml            # (sprint 2) build e push no GHCR por SHA (#65)
@@ -580,7 +598,7 @@ Itens marcados com **(sprint 2)** são criados ou substancialmente alterados na 
 | SVG (sprint 2) | `defusedxml` (leitura segura do XML: bloqueia entidades externas e expansão exponencial) |
 | Tipo real do arquivo (sprint 2) | `filetype` (magic bytes, puro Python, sem `libmagic`) + checagem própria de SVG |
 | Vídeo e áudio (sprint 2) | FFmpeg e ffprobe, chamados por `subprocess` com lista de argumentos e timeout; instalados **só** na imagem do worker |
-| Testes | `pytest`, `pytest-cov`, `httpx2`, `moto[s3,sqs]` |
+| Testes | `pytest`, `pytest-cov`, `httpx2`, `moto[server,s3,sqs]` |
 | Qualidade | `ruff` (lint + format) |
 | Gerenciador | `uv` (com `pyproject.toml` e `uv.lock`; o CI usa `uv sync --locked`) |
 
@@ -620,6 +638,8 @@ A API não renderiza HTML; por isso a **View** do backend é a camada de **schem
 | `QuotaExceededError` | `QUOTA_EXCEEDED` | 413 |
 | `FileTooLargeError` (acima de `MAX_UPLOAD_BYTES`) | `FILE_TOO_LARGE` | 422 |
 | `UnsupportedFileError` (tipo declarado não aceito ou magic bytes diferentes) | `UNSUPPORTED_FILE` | 422 |
+| `InvalidMediaError` (conteúdo ilegível: imagem no `complete`; vídeo/áudio no worker, sem retentativa) | `INVALID_MEDIA` | 422 |
+| `InvalidFileGenreError` (gênero enviado para imagem no `PATCH`) | `INVALID_FILE_GENRE` | 422 |
 | `UploadNotPendingError` (`complete` de arquivo que não está `pending_upload`) | `UPLOAD_NOT_PENDING` | 409 |
 | `UploadMissingError` (`complete` sem o objeto no S3) | `UPLOAD_MISSING` | 409 |
 | `VideoTooLongError` (worker: vídeo acima de `VIDEO_MAX_DURATION_SECONDS`, sem retentativa) | `VIDEO_TOO_LONG` | 422 |
@@ -649,7 +669,7 @@ def change_password(db: Session, user: User, current: str, new: str) -> None:
 
 As rotas que usam o banco continuam síncronas (rodam no threadpool), mas o `get_db` é `async`: espera uma vaga do `SessionLimiter` no event loop antes de abrir a sessão, e o `/api/health/live` é `async def` (ADR-038). Não troque nenhum dos dois por versões síncronas.
 
-No upload (#69), o controller de `POST /api/files/uploads` delega para `upload_service.init_upload(db, storage, current_user, payload, settings)` e devolve `UploadTicket` com 201. O `complete_upload` confere dono, estado, tamanho e assinatura; imagens ficam `ready` na resposta, enquanto áudio e vídeo ficam `queued` e são publicados na fila em memória.
+No upload (#69), o controller de `POST /api/files/uploads` delega para `upload_service.init_upload(db, storage, current_user, payload, settings)` e devolve `UploadTicket` com 201. O `complete_upload` confere dono, estado, tamanho e assinatura; imagens ficam `ready` na resposta, enquanto áudio e vídeo ficam `queued` e são publicados na fila (`QueueService`, seção 5.10).
 
 ### 5.4 Modelo de dados
 
@@ -706,7 +726,7 @@ erDiagram
 | `mime_type` | `String(100)` | tipo MIME confirmado pelos magic bytes |
 | `size_bytes` | `BigInteger` | tamanho declarado na iniciação; ajustado ao tamanho real no `complete` |
 | `storage_key` | `String(512)` | chave do original no S3, única |
-| `thumbnail_key` | `String(512)` | opcional; miniatura (no SVG, a própria chave do original) |
+| `thumbnail_key` | `String(512)` | opcional; miniatura (no SVG, cópia do próprio arquivo em `thumb.svg`) |
 | `status` | `String(20)` | `pending_upload` → `queued` → `processing` → `ready` \| `failed` (CHECK); imagem vai de `pending_upload` direto para `ready` ou `failed` |
 | `error_code` | `String(50)` | opcional: `VIDEO_TOO_LONG`, `INVALID_MEDIA`, `PROCESSING_ERROR` |
 | `attempts` | `Integer` | default 0; incrementado a cada tentativa do worker |
@@ -805,7 +825,8 @@ Toda escrita (`POST`, `PUT`, `PATCH`, `DELETE`), inclusive cadastro e login, exi
 | GET | `/api/files/{id}` | sim | — | `FileDetail` | 200, 401, 404 |
 | PATCH | `/api/files/{id}` | sim | `FileUpdate` (parcial) | `FileDetail` | 200, 401, 403, 404, 422 |
 | DELETE | `/api/files/{id}` | sim | — | — | 204, 401, 403, 404 |
-| POST | `/api/files/_local-upload` | não (token assinado no formulário) | multipart: `fields` do ticket + `file` | — (só com `STORAGE_BACKEND=local`) | 204, 403, 413 |
+| POST | `/api/files/_local-upload` | não (token assinado no formulário) | multipart: `fields` do ticket + `file` | — (só com `STORAGE_BACKEND=local`) | 204, 403, 404, 413, 422 |
+| GET, HEAD | `/api/media/{key}` | sim | — | o arquivo local (só com `STORAGE_BACKEND=local`, faz o papel das URLs pré-assinadas em dev) | 200, 401, 404 |
 
 **Parâmetros de `GET /api/files`:** `type` (`image` \| `audio` \| `video`; omitido = todos), `q` (até 100 caracteres; procurado no `search_text`, sem acento e sem diferenciar maiúsculas), `tag` (nome exato), `sort` (`recent` padrão, `name`, `size`), `page` (≥ 1, padrão 1), `page_size` (1 a 50, padrão 24). Arquivos `pending_upload` não aparecem.
 
@@ -827,8 +848,8 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 
 - **Hash:** `pwdlib` com Argon2id (`PasswordHash.recommended()`). Funções `hash_password` e `verify_password` em `core/security.py`.
 - **JWT:** HS256, segredo `JWT_SECRET` (mín. 32 caracteres aleatórios, vindo do Parameter Store). Claims: `sub`, `jti`, `iat`, `exp` (`JWT_EXPIRE_MINUTES`, padrão 60). Sem refresh token.
-- **Transporte:** cookie `HttpOnly`, `SameSite=Lax`, `Path=/`, sem `Domain`. Em produção, `__Host-access_token` com `Secure` (só HTTPS); em dev HTTP local, `access_token` sem `Secure`. Na sprint 2 o cookie fica vinculado ao host `<dist>.cloudfront.net` (ADR-020).
-- **CSRF:** double-submit assinado (HMAC-SHA256, segredo `CSRF_SECRET`), vinculado à pré-sessão ou ao `jti`. `require_csrf` é dependência global: valida `Origin` (ou `Referer`) contra `CSRF_TRUSTED_ORIGINS` e o header `X-CSRF-Token`. Na sprint 2, `CSRF_TRUSTED_ORIGINS=https://<dist>.cloudfront.net`; a CloudFront encaminha `Cookie`, `Origin` e `X-CSRF-Token` à origem (política `AllViewerExceptHostHeader`, seção 8.16). A rota `/api/files/_local-upload` (só dev) fica fora do `require_csrf`.
+- **Transporte:** cookie `HttpOnly`, `SameSite=Lax`, `Path=/`, sem `Domain`. Em produção, `__Host-access_token` com `Secure` (só HTTPS); em dev HTTP local, `access_token` sem `Secure`. Na sprint 2 o cookie fica vinculado ao host `d650hdzjflpz8.cloudfront.net` (ADR-020).
+- **CSRF:** double-submit assinado (HMAC-SHA256, segredo `CSRF_SECRET`), vinculado à pré-sessão ou ao `jti`. `require_csrf` é dependência global: valida `Origin` (ou `Referer`) contra `CSRF_TRUSTED_ORIGINS` e o header `X-CSRF-Token`. Na sprint 2, `CSRF_TRUSTED_ORIGINS=https://d650hdzjflpz8.cloudfront.net`; a CloudFront encaminha `Cookie`, `Origin` e `X-CSRF-Token` à origem (política `AllViewerExceptHostHeader`, seção 8.16). A rota `/api/files/_local-upload` (só dev) fica fora do `require_csrf`.
 - **`get_current_user`:** lê o cookie, decodifica o JWT, rejeita token expirado, revogado ou de usuário inexistente/inativo → 401.
 - **Logout:** insere o `jti` em `revoked_tokens` e remove os cookies. Como a tabela está no RDS, a revogação vale em todas as instâncias do ASG.
 - **Autorização dos arquivos (#70):** as rotas de arquivos filtram por `owner_id = current_user.id`. Um `file_id` de outro usuário responde **404 `NOT_FOUND`**, igual a um inexistente, para não revelar que ele existe (ADR-029). As URLs pré-assinadas são geradas só depois dessa checagem.
@@ -845,6 +866,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 | `head(key) -> ObjectInfo \| None` | Tamanho e tipo do objeto; `None` se não existir |
 | `read_range(key, start, end) -> bytes` | Leitura parcial (magic bytes: bytes 0–63) |
 | `download_to(key, path)` / `upload_file(key, path, content_type)` | Usados no processamento (imagem no `complete`, vídeo e áudio no worker) |
+| `copy(source_key, destination_key)` | No `complete`: copia o objeto de `users/_pending/` para a chave definitiva |
 | `upload_fileobj(key, fileobj, content_type)` | Avatar |
 | `delete(key)` / `delete_many(keys)` | Exclusão de um arquivo e de todos os derivados |
 | `get_url(key, *, download_name=None, expires_in=3600)` | GET pré-assinado: `inline` para visualizar, `attachment; filename=...` quando há `download_name`. SVG sempre como `attachment` no "baixar" |
@@ -853,6 +875,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 
 | Objeto | Chave |
 |---|---|
+| Upload em andamento | `users/_pending/{uid}/{images\|audios\|videos}/{file_id}/original.{ext}` (copiado para a chave definitiva no `complete` e apagado; expira em 1 dia pelo lifecycle) |
 | Original | `users/{uid}/{images\|audios\|videos}/{file_id}/original.{ext}` |
 | Miniatura de imagem | `users/{uid}/images/{file_id}/thumb.webp` (WebP preserva a transparência de PNG/GIF) |
 | Miniatura de vídeo (e capa de áudio, se houver) | `users/{uid}/{videos\|audios}/{file_id}/thumb.jpg` |
@@ -873,7 +896,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 | `JWT_SECRET` | `troque-me-...` | SSM SecureString; em `prod` a API recusa o padrão de dev ou menos de 32 caracteres |
 | `JWT_EXPIRE_MINUTES` | `60` | `60` |
 | `CSRF_SECRET` | omitido (padrão local) | SSM SecureString; ≥ 32 caracteres e diferente do `JWT_SECRET` |
-| `CSRF_TRUSTED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | sprint 1: `https://52-15-241-143.sslip.io`; sprint 2: `https://<dist>.cloudfront.net` |
+| `CSRF_TRUSTED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | sprint 1: `https://52-15-241-143.sslip.io`; sprint 2: `https://d650hdzjflpz8.cloudfront.net` |
 | `CSRF_EXPIRE_MINUTES` | `60` | `60` |
 | `STORAGE_BACKEND` | `local` | `s3` |
 | `S3_BUCKET` | — | sprint 1: `proto1-avatars-grupob31641132`; sprint 2: `proto2-media-grupob31641132` |
@@ -892,7 +915,7 @@ Contrato completo em [`docs/DECISAO_AUTENTICACAO.md`](DECISAO_AUTENTICACAO.md) (
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `3` / `2` | `3` / `2` (o `db.t4g.micro` aceita ~80 conexões) |
 | `DB_POOL_TIMEOUT` | `10` | `10` (segundos de espera por conexão antes do 503; ADR-038) |
 | `VIDEO_MAX_DURATION_SECONDS` | `600` | `600` |
-| `IMAGE_TAG` | — | SHA do commit; lido só pelos compose de produção para escolher a imagem do GHCR **(planejado, #87)** |
+| `IMAGE_TAG` | — | SHA do commit; lido só pelos compose de produção para escolher a imagem do GHCR (#87) |
 
 `.env` **nunca** é commitado; `.env.example` sim. Na sprint 2 o `.env` das instâncias é gerado pelo `infra/ec2/load-env.sh` a partir de `/proto2/prod/` (`PARAM_PATH`, seção 8.14), no boot de cada instância.
 
@@ -939,7 +962,7 @@ Implementações: `SqsQueueService` (boto3; usa `AWS_ENDPOINT_URL` para falar co
 
 **Dev local:** o `docker-compose.yml` tem o `elasticmq` (`softwaremill/elasticmq-native:1.7.1`, porta 9324; a `proto2-media-jobs` e a DLQ, com os atributos da seção 8.12, declaradas em `infra/dev/elasticmq.conf`), o serviço `worker` (target `worker`, `RUN_MIGRATIONS=0`, `stop_grace_period: 30s`, sem hot reload) e um volume `media` compartilhado entre `api` e `worker` (storage local). A `api` e o `worker` recebem a configuração da fila e credenciais fictícias pelo próprio compose. A imagem `-native` não tem interface web; como inspecionar as filas está no `backend/README.md`.
 
-### 5.11 Processamento de mídia por tipo (planejado, #68, #73 e #74)
+### 5.11 Processamento de mídia por tipo (#68, #73 e #74)
 
 **Tipos aceitos** (`services/media_types.py`, conferidos pelos magic bytes com `filetype`; o SVG, que é texto, é reconhecido pelo XML com raiz `<svg>`):
 
@@ -953,13 +976,13 @@ O tipo declarado na iniciação precisa bater com o detectado no `complete`; o M
 
 **Imagem — no `complete`, dentro da API (ADR-024, #68):**
 
-- `Image.MAX_IMAGE_PIXELS = 50_000_000` (proteção contra bomba de descompressão) e `draft()` em JPEG grandes.
+- `Image.MAX_IMAGE_PIXELS = 50_000_000` (proteção contra bomba de descompressão), com o aviso de bomba de descompressão tratado como erro.
 - `ImageOps.exif_transpose` antes de gerar a miniatura (foto de celular não fica deitada).
 - Miniatura de no máximo 320 px no maior lado, em WebP, **sem** EXIF; GIF/WebP animados usam o 1º quadro.
 - Propriedades: dimensões, profundidade de cor (pelo modo), DPI, formato, animação.
 - EXIF: `getexif()` + `get_ifd(0x8769)` (câmera, exposição, abertura, ISO, data) + `get_ifd(0x8825)` (GPS, convertido para decimal). Nenhuma biblioteca extra.
-- **SVG:** lido com `defusedxml`; dimensões por `width`/`height` ou `viewBox`. Não é rasterizado: a miniatura é o próprio arquivo, exibido sempre em `<img>` (onde scripts não executam). Profundidade de cor, DPI e EXIF ficam nulos. No "baixar", o SVG vai como `attachment`.
-- Imagem ilegível → 422 `UNSUPPORTED_FILE`, objeto apagado e cota devolvida.
+- **SVG:** lido com `defusedxml`; dimensões por `width`/`height` ou `viewBox`. Não é rasterizado: a miniatura é uma cópia do arquivo (`thumb.svg`), exibida sempre em `<img>` (onde scripts não executam). Profundidade de cor, DPI e EXIF ficam nulos. No "baixar", o SVG vai como `attachment`.
+- Imagem ilegível → 422 `INVALID_MEDIA`, objeto apagado e cota devolvida.
 
 **Vídeo — no worker (ADR-023, ADR-033; service implementado na #73, `services/processing/video.py`):**
 
@@ -1024,14 +1047,15 @@ Essa sequência de commits fica visível no histórico (por isso o merge **não*
 | Camada | Tipo | Como |
 |---|---|---|
 | `core/security.py`, `core/csrf.py`, `core/origins.py`, `core/config.py` | Unitário | Como na sprint 1 (hash, JWT, CSRF, origens, validações de produção) |
-| `core/text.py` (sprint 2) | Unitário | Normalização sem acento e em minúsculas ("Férias" ≡ "ferias") |
+| `core/text.py` (sprint 2) | Integração (TestClient) | Pela busca de `GET /api/files`: normalização sem acento e em minúsculas ("Férias" ≡ "ferias") |
 | `services/` | Unitário com banco | SQLite em memória; regras de negócio e exceções de domínio |
 | `services/media_types.py` (sprint 2) | Unitário | Um cabeçalho real de cada formato aceito; `.txt` renomeado para `.png` → recusado; SVG com e sem raiz `<svg>` |
 | `services/processing/images.py` (sprint 2) | Unitário | Imagens geradas com Pillow dentro do teste (PNG com transparência, JPEG com EXIF e GPS sintéticos, GIF animado); SVG com entidade externa → recusado; imagem acima do limite de pixels → recusada |
 | `services/processing/video.py` e `audio.py` (sprint 2) | Unitário | Clipes gerados no próprio teste com `ffmpeg -f lavfi -i testsrc` / `sine` (vertical, 480p, sem áudio, AVI; áudio MP3, WAV, OGG e FLAC, mono e estéreo, com e sem capa); conferem regras de versões, sem upscale, compatibilidade, limite de duração e propriedades do áudio. Marcados `@pytest.mark.ffmpeg` e pulados se o FFmpeg não estiver instalado; o CI instala o FFmpeg |
-| `services/storage/s3.py`, `services/queue/sqs.py` (sprint 2) | Unitário | `moto[s3,sqs]`: POST pré-assinado, HEAD, leitura parcial, `delete_many`, URLs; publicar, receber, apagar, estender visibilidade |
-| `upload_service` (sprint 2) | Unitário com banco | 99 MB + 2 MB → `QuotaExceededError`; reserva e devolução; magic bytes diferentes do declarado → `UnsupportedFileError` e cota devolvida; `complete` repetido → `UploadNotPendingError`; objeto ausente → `UploadMissingError`; abandonados liberados |
-| `file_service` (sprint 2) | Unitário com banco | Pesquisa sem acento em nome, descrição e tags; filtro por tipo; combinação tipo + texto; paginação e ordenação; exclusão apaga derivados e devolve a cota |
+| `services/storage/s3.py`, `services/queue/sqs.py` (sprint 2) | Unitário | `moto[server,s3,sqs]`: POST pré-assinado, HEAD, leitura parcial, `delete_many`, URLs; publicar, receber, apagar, estender visibilidade |
+| `quota_service` (sprint 2) | Unitário com banco | Reserva atômica, devolução e uso (`tests/unit/test_quota_service.py`) |
+| `upload_service` (sprint 2) | Integração (TestClient) | 99 MB + 2 MB → `QuotaExceededError`; reserva e devolução; magic bytes diferentes do declarado → `UnsupportedFileError` e cota devolvida; `complete` repetido → `UploadNotPendingError`; objeto ausente → `UploadMissingError`; abandonados liberados |
+| `file_service` (sprint 2) | Integração (TestClient) | Pesquisa sem acento em nome, descrição e tags; filtro por tipo; combinação tipo + texto; paginação e ordenação; exclusão apaga derivados e devolve a cota |
 | `worker/runner.py` + `processing_service` (sprint 2) | Unitário | Com `InMemoryQueueService` (relógio controlado), `LocalStorageService` em pasta temporária e processadores falsos: sucesso apaga a mensagem; erro transitório não apaga; 3º recebimento → `failed`; `VIDEO_TOO_LONG` não volta à fila; job repetido não duplica versões; heartbeat; `SIGTERM` real devolve a mensagem. `test_worker_ffmpeg.py` repete de ponta a ponta com FFmpeg de verdade (marcador `ffmpeg`), inclusive o `SIGTERM` no meio da transcodificação |
 | `controllers/` | Integração | `TestClient` + override de `get_db`, `get_storage` e `get_queue`; status HTTP, formato da resposta, autenticação, cookies e CSRF |
 | Isolamento entre usuários (sprint 2) | Integração | Usuário B tenta `GET`, `PATCH`, `DELETE` e `complete` de um arquivo do usuário A → **404**; a listagem de B nunca mostra itens de A (RNF-07) |
@@ -1043,7 +1067,7 @@ O fluxo completo em produção é validado manualmente na #89 (`docs/checklist_v
 ### 6.3 Infraestrutura de testes
 
 - `tests/conftest.py` com as fixtures da sprint 1: `engine` (SQLite em memória com `StaticPool`, recriado a cada teste, ADR-009), `db_session`, `app`, `client`, `csrf_client`, `user_factory`, `logged_user`/`logged_client` e `auth_user`.
-- Fixtures novas: `media_factory` (#64, cria `MediaObject` com metadados); planejadas: `local_storage` (em `tmp_path`, #67), `memory_queue` (#71) e `other_user` (para os testes de isolamento). Nenhuma mídia grande é commitada: as amostras são geradas pelos próprios testes.
+- Fixtures novas: `media_factory` (#64, cria `MediaObject` com metadados); storage local em `tmp_path`, fila em memória e segundo usuário são fixtures locais de cada arquivo de teste (`storage`, `queue`, `make_worker`...), e `tests/integration/conftest.py` concentra as de sessão. Nenhuma mídia grande é commitada: as amostras são geradas pelos próprios testes.
 - Nomes: `test_<acao>_<cenario>_<resultado esperado>`, ex.: `test_start_upload_over_quota_returns_413`.
 - Cobertura mínima: **70%** no backend (`pytest --cov=app --cov-fail-under=70`), mantida na sprint 2.
 - CI (`.github/workflows/ci.yml`): **Backend** (`ruff check`, `ruff format --check`, `pytest` com cobertura; FFmpeg instalado por `apt` a partir da #73) e **Frontend** (ESLint, Prettier, Vitest, `tsc` + build). PR com CI vermelho não é mergeado. O `images.yml` também roda nos PRs: constrói as três imagens e faz o smoke test delas, sem publicar (seção 9.1, #107).
@@ -1052,15 +1076,15 @@ O fluxo completo em produção é validado manualmente na #89 (`docs/checklist_v
 
 - **Ferramenta:** Locust, em `backend/tests/load/locustfile.py` (Python, a mesma linguagem do backend; fora do `pytest`, porque o arquivo não segue o padrão `test_*`).
 - **Cenário:** cada usuário virtual obtém o CSRF, faz login por cookie, lista arquivos (`GET /api/files?page_size=50`), abre detalhes e inicia/conclui uploads pequenos. Os usuários e arquivos de teste são criados antes, por script, para não depender de cliques.
-- **Metas:** RNF-01 e RNF-02 (p95), com 20 usuários simultâneos contra `https://<dist>.cloudfront.net`.
+- **Metas:** RNF-01 e RNF-02 (p95), com 20 usuários simultâneos contra `https://d650hdzjflpz8.cloudfront.net`.
 - **Escala:** para o RNF-05, a carga sobe até a CPU média do ASG passar de 80%; se o app não chegar lá, `stress-ng` via SSM Run Command numa instância comprova o gatilho de CPU e RAM. Para o RNF-06, um lote de vídeos curtos é enviado e o CloudWatch mostra o ASG de workers indo de 0 a N e voltando a 0.
 - **Cuidados de custo:** o teste não baixa vídeos (tráfego de saída) e dura poucos minutos por rodada.
 - **Evidências:** relatório HTML do Locust e prints dos gráficos do CloudWatch em `docs/TESTES.md` (#89).
 - **Resultado (09/12/2026):** RNF-01 e RNF-02 atendidos (p95 de 90 ms e 49 ms). A primeira rampa de 300 usuários derrubou o app num ciclo de substituição de instâncias; depois de #132 (ADR-038) e #133 (ADR-039), a mesma rampa rodou sem falhas, com o ASG indo de 1 a 3 instâncias. Detalhes em [TESTES.md](TESTES.md#teste-de-carga-issue-88).
 
-### 6.5 Validação em produção (planejado, #89)
+### 6.5 Validação em produção (#89)
 
-`docs/checklist_validacao.md` ganha uma seção da sprint 2 (passo, esperado, obtido, print): upload de cada tipo; cota (99 MB + 2 MB); tipo falso; SVG com script exibido sem executar; pesquisa e filtros; edição e exclusão; vídeo AVI reproduzindo pela versão MP4; troca de qualidade; acesso a arquivo de outro usuário (404); URL direta do S3 sem assinatura (`AccessDenied`); acesso direto ao ALB sem o header (403). Falhas viram issues `bug`.
+Estratégia e rastreabilidade em [`TESTES.md`](TESTES.md). O [`checklist_validacao.md`](checklist_validacao.md) tem a seção da sprint 2 (passo, esperado, obtido, print): upload de cada tipo; cota (99 MB + 2 MB); tipo falso; SVG com script exibido sem executar; pesquisa e filtros; edição e exclusão; vídeo AVI reproduzindo pela versão MP4; troca de qualidade; acesso a arquivo de outro usuário (404); URL direta do S3 sem assinatura (`AccessDenied`); acesso direto ao ALB sem o header (403). Falhas viram issues `bug`.
 
 ---
 
@@ -1083,7 +1107,7 @@ Nenhuma dependência nova é obrigatória na sprint 2: ícones em SVG inline, pl
 
 ### 7.2 Estrutura
 
-Itens marcados com **(sprint 2)** são planejados; os nomes podem ser ajustados no PR da issue, mantendo a separação por pasta.
+Itens marcados com **(sprint 2)** foram criados na sprint 2.
 
 ```
 frontend/src/
@@ -1188,7 +1212,7 @@ Continua proibido usar `dangerouslySetInnerHTML`. O único dado em `localStorage
 
 ### 7.7 Testes do frontend
 
-Os 10 arquivos da sprint 1 continuam no CI (`ProtectedRoute`, `LoginPage`, `RegisterPage`, `router`, `DashboardLayout`, `ProfilePage`, `ChangePasswordPage`, `ThemeToggle`, `formatDate` e a página inicial, que dá lugar ao `DrivePage`). Na sprint 2, com os services mockados por `vi.mock` (planejado):
+Os 10 arquivos da sprint 1 continuam no CI (`ProtectedRoute`, `LoginPage`, `RegisterPage`, `router`, `DashboardLayout`, `ProfilePage`, `ChangePasswordPage`, `ThemeToggle`, `formatDate` e a página inicial, que dá lugar ao `DrivePage`). Na sprint 2 (17 arquivos e 107 testes no total, na `dev` em 2026-12-08), com os services mockados por `vi.mock`:
 
 - `DrivePage.test.tsx` (#75): renderiza cards, filtra por tipo pela URL, mostra vazio e erro, faz polling só enquanto há item em processamento.
 - `mediaService.test.ts` (#66): o `uploadToS3` **não** envia `X-CSRF-Token` nem cookies, manda o arquivo por último e informa o progresso.
@@ -1205,7 +1229,7 @@ Os 10 arquivos da sprint 1 continuam no CI (`ProtectedRoute`, `LoginPage`, `Regi
 4. `mediaService.uploadToS3(ticket, file, onProgress)`: **instância axios separada**, criada sem interceptors e com `withCredentials: false`. Monta um `FormData` com todos os `fields` do ticket na ordem recebida e o arquivo por **último** (exigência do POST do S3), e acompanha `onUploadProgress`. Em dev, a mesma função envia para `/api/files/_local-upload`.
 5. `mediaService.completeUpload` → `POST /api/files/{id}/complete` (instância `api`). 200 = pronto (imagem); 202 = em processamento (áudio/vídeo).
 6. O painel "Enviando N itens" (`UploadPanel`, como no Drive) mostra o progresso de cada arquivo e pode ser fechado quando nada mais está em envio. Cada envio concluído chama `notifyFilesChanged()`, e o `useFiles` busca de novo as páginas já carregadas; a barra de cota é atualizada entre os arquivos e ao final.
-7. Erros: 413 `QUOTA_EXCEEDED` (mensagem com o espaço livre), 422 `UNSUPPORTED_FILE`/`FILE_TOO_LARGE`, 403 do S3 (formulário expirado ou tamanho fora do permitido → "tente de novo"; o cliente chama `DELETE /api/files/{id}` para devolver a cota reservada na iniciação).
+7. Erros: 413 `QUOTA_EXCEEDED` (mensagem com o espaço livre), 422 `UNSUPPORTED_FILE`/`FILE_TOO_LARGE`, qualquer falha no envio ao S3 (ex.: 403 por formulário expirado ou tamanho fora do permitido, ou erro de rede) → "tente de novo"; o cliente chama `DELETE /api/files/{id}` para devolver a cota reservada na iniciação).
 
 ### 7.9 Meu Drive, visualização e player (#75, #77 e #78)
 
@@ -1238,7 +1262,7 @@ As subseções 8.2 a 8.10 descrevem a infraestrutura da sprint 1 (com notas do q
 
 | Situação | Recursos |
 |---|---|
-| **Novos** | `proto2-budget`; bucket `proto2-media-<sufixo>`; filas `proto2-media-jobs` e `proto2-media-jobs-dlq`; roles `proto2-app-role` e `proto2-worker-role`; parâmetros `/proto2/prod/*` e `/proto2/infra/ORIGIN_VERIFY_SECRET`; SGs `proto2-sg-alb`, `proto2-sg-app` e `proto2-sg-worker`; `proto2-alb` e `proto2-tg-app`; distribuição `proto2-cdn`; launch templates `proto2-lt-app` e `proto2-lt-worker`; ASGs `proto2-asg-app` e `proto2-asg-worker`; alarmes `proto2-worker-backlog-high` e `proto2-worker-backlog-empty`; log groups `/proto2/app` e `/proto2/worker` |
+| **Novos** | `proto2-budget`; bucket `proto2-media-<sufixo>`; filas `proto2-media-jobs` e `proto2-media-jobs-dlq`; roles `proto2-app-role` e `proto2-worker-role` (policies inline `proto2-app-policy` e `proto2-worker-policy`); parâmetros `/proto2/prod/*` e `/proto2/infra/ORIGIN_VERIFY_SECRET`; SGs `proto2-sg-alb`, `proto2-sg-app` e `proto2-sg-worker`; `proto2-alb` e `proto2-tg-app`; distribuições `proto2-cdn` e `proto2-cdn-poc`; launch templates `proto2-lt-app` e `proto2-lt-worker`; ASGs `proto2-asg-app` e `proto2-asg-worker`; alarmes `proto2-worker-backlog-high` e `proto2-worker-backlog-empty`; log groups `/proto2/app` e `/proto2/worker` |
 | **Modificados** | `proto1-sg-db` (5432 a partir de `proto2-sg-app` e `proto2-sg-worker`); `/proto1/prod/CSRF_TRUSTED_ORIGINS` (só durante o PoC da CloudFront, #84) |
 | **Intocados** | `proto1-vpc`, as quatro subnets, `proto1-igw`, as route tables, `proto1-s3-endpoint`, `proto1-db` e `proto1-db-subnets`, bucket `proto1-avatars-grupob31641132` (só lido para copiar os avatares), `/proto1/rds/MASTER_PASSWORD` |
 | **Aposentados no cutover (#87)** | `proto1-app` (parada; encerrada no teardown, #26), `proto1-eip` (liberado), regra do `proto1-sg-web` no `proto1-sg-db` (removida). `proto1-sg-web`, `proto1-ec2-role` e `/proto1/prod/*` ficam até o teardown |
@@ -1426,7 +1450,7 @@ Criados por Pedro Emanuel na #21 ([report 05](aws/report_05_ssm_parameters.md)),
 - Tag `Owner` em cada recurso indica o responsável; `Project`/`PreviousProject` indicam a sprint (seção 8.1).
 - Cada report é commitado por quem fez o trabalho → o GitHub registra a autoria.
 
-### 8.11 Bucket de mídia `proto2-media-<sufixo>` (planejado, #79)
+### 8.11 Bucket de mídia `proto2-media-grupob31641132` (#79)
 
 [Report 10](aws/report_10_s3_media.md), script `infra/scripts/10_s3_media.sh`, responsável Pedro Emanuel.
 
@@ -1445,7 +1469,7 @@ Criados por Pedro Emanuel na #21 ([report 05](aws/report_05_ssm_parameters.md)),
 ```json
 [
   {
-    "AllowedOrigins": ["https://<dist>.cloudfront.net", "http://localhost:5173"],
+    "AllowedOrigins": ["https://d650hdzjflpz8.cloudfront.net"],
     "AllowedMethods": ["POST", "GET", "HEAD"],
     "AllowedHeaders": ["*"],
     "ExposeHeaders": ["ETag"],
@@ -1454,9 +1478,9 @@ Criados por Pedro Emanuel na #21 ([report 05](aws/report_05_ssm_parameters.md)),
 ]
 ```
 
-A origem da CloudFront só existe depois da #84; o CORS é criado com `localhost` e atualizado em seguida (registrado no report 10). Cópia dos avatares: `aws s3 sync s3://proto1-avatars-grupob31641132/avatars/ s3://proto2-media-grupob31641132/avatars/`.
+A origem da CloudFront só existiu depois da #84; o CORS foi criado com `localhost` (report 10), ganhou `https://d650hdzjflpz8.cloudfront.net` (report 15) e, na revisão final, ficou só com a CloudFront: o dev usa o storage local e não envia ao bucket (report 10, #90). Cópia dos avatares: `aws s3 sync s3://proto1-avatars-grupob31641132/avatars/ s3://proto2-media-grupob31641132/avatars/`.
 
-Aplique as regras de lifecycle no provisionamento da #79, antes de servir o upload direto. O formulário escreve em `users/_pending/`, e o `complete` copia e valida o objeto na chave definitiva. Se um POST em andamento terminar depois de o usuário confirmar a exclusão, a gravação fica restrita ao prefixo temporário e expira pelo lifecycle. Em ambientes que já emitiram formulários para a chave definitiva, drene esses uploads antes da troca de versão.
+As regras de lifecycle (`abort-incomplete-multipart-uploads` e `expire-staged-media-uploads`) foram aplicadas no provisionamento da #79, antes de servir o upload direto. O formulário escreve em `users/_pending/`, e o `complete` copia e valida o objeto na chave definitiva. Se um POST em andamento terminar depois de o usuário confirmar a exclusão, a gravação fica restrita ao prefixo temporário e expira pelo lifecycle. Em ambientes que já emitiram formulários para a chave definitiva, drene esses uploads antes da troca de versão.
 
 ### 8.12 Fila SQS (#80)
 
@@ -1479,38 +1503,38 @@ Mensagens na DLQ indicam jobs que falharam três vezes; ficam para análise e n�
 
 [Report 12](aws/report_12_iam_ssm.md), script `infra/scripts/12_iam_ssm.sh`, responsável Pedro Emanuel. As duas roles usam a mesma trust policy da sprint 1 (`ec2.amazonaws.com`) e as policies gerenciadas `AmazonSSMManagedInstanceCore` (Session Manager) e `CloudWatchAgentServerPolicy` (métricas do CloudWatch Agent e envio de logs). Cada uma tem um instance profile de mesmo nome.
 
-**`proto2-app-role`** — policy inline em `infra/policies/app-role-policy.json`:
+**`proto2-app-role`** — policy inline `proto2-app-policy` ([`infra/policies/app-role-policy.json`](../infra/policies/app-role-policy.json)):
 
 ```json
 {
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "GerenciarMidiaDoUsuario",
+      "Sid": "ManageUserMedia",
       "Effect": "Allow",
       "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
       "Resource": "arn:aws:s3:::proto2-media-SUFIXO/users/*"
     },
     {
-      "Sid": "LerAvatares",
+      "Sid": "ReadAvatars",
       "Effect": "Allow",
       "Action": "s3:GetObject",
       "Resource": "arn:aws:s3:::proto2-media-SUFIXO/avatars/*"
     },
     {
-      "Sid": "HeadDistingueObjetoInexistente",
+      "Sid": "ListMediaBucket",
       "Effect": "Allow",
       "Action": "s3:ListBucket",
       "Resource": "arn:aws:s3:::proto2-media-SUFIXO"
     },
     {
-      "Sid": "PublicarJobs",
+      "Sid": "PublishJobs",
       "Effect": "Allow",
       "Action": "sqs:SendMessage",
       "Resource": "arn:aws:sqs:REGION:ACCOUNT_ID:proto2-media-jobs"
     },
     {
-      "Sid": "LerSegredosDaAplicacao",
+      "Sid": "ReadAppParameters",
       "Effect": "Allow",
       "Action": ["ssm:GetParametersByPath", "ssm:GetParameter"],
       "Resource": "arn:aws:ssm:REGION:ACCOUNT_ID:parameter/proto2/prod*"
@@ -1519,26 +1543,26 @@ Mensagens na DLQ indicam jobs que falharam três vezes; ficam para análise e n�
 }
 ```
 
-**`proto2-worker-role`** — policy inline em `infra/policies/worker-role-policy.json`:
+**`proto2-worker-role`** — policy inline `proto2-worker-policy` ([`infra/policies/worker-role-policy.json`](../infra/policies/worker-role-policy.json)):
 
 ```json
 {
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "GerenciarMidiaDoUsuario",
+      "Sid": "ManageUserMedia",
       "Effect": "Allow",
       "Action": ["s3:GetObject", "s3:PutObject"],
       "Resource": "arn:aws:s3:::proto2-media-SUFIXO/users/*"
     },
     {
-      "Sid": "HeadDistingueObjetoInexistente",
+      "Sid": "ListMediaBucket",
       "Effect": "Allow",
       "Action": "s3:ListBucket",
       "Resource": "arn:aws:s3:::proto2-media-SUFIXO"
     },
     {
-      "Sid": "ConsumirJobs",
+      "Sid": "ConsumeJobs",
       "Effect": "Allow",
       "Action": [
         "sqs:ReceiveMessage",
@@ -1549,7 +1573,7 @@ Mensagens na DLQ indicam jobs que falharam três vezes; ficam para análise e n�
       "Resource": "arn:aws:sqs:REGION:ACCOUNT_ID:proto2-media-jobs"
     },
     {
-      "Sid": "LerSegredosDaAplicacao",
+      "Sid": "ReadAppParameters",
       "Effect": "Allow",
       "Action": ["ssm:GetParametersByPath", "ssm:GetParameter"],
       "Resource": "arn:aws:ssm:REGION:ACCOUNT_ID:parameter/proto2/prod*"
@@ -1563,29 +1587,29 @@ Notas:
 - **Por que `PutObject` no app**, se quem envia o arquivo é o navegador: o POST pré-assinado é assinado com as credenciais temporárias da role, e o S3 confere a permissão de quem assinou.
 - **Por que `s3:ListBucket`:** sem ela, o `HEAD` de uma chave inexistente devolve 403 em vez de 404, e o `complete` não conseguiria distinguir "upload não feito" (`UPLOAD_MISSING`) de erro de permissão. A permissão só lista chaves do próprio bucket.
 - `parameter/proto2/prod*` cobre o caminho e os parâmetros abaixo dele, mas **não** `/proto2/infra/`: o segredo do header de origem não chega às instâncias.
-- `SUFIXO`, `REGION` e `ACCOUNT_ID` são substituídos pelo script (`grupob31641132`, `us-east-2`).
+- `SUFIXO`, `REGION` e `ACCOUNT_ID` são substituídos pelo script (`grupob31641132`, `us-east-2`, `490711050705`).
 
 ### 8.14 Segredos e configuração da sprint 2 — `/proto2/`
 
-Todos `SecureString` (mesmo motivo do ADR-014). O `infra/ec2/load-env.sh` usa `PARAM_PATH` (padrão `/proto2/prod/`) e grava `.env` na raiz do repositório em que está instalado. Para manter a proto1 durante a transição, o deploy informa explicitamente `PARAM_PATH=/proto1/prod/`.
+Todos `SecureString` (mesmo motivo do ADR-014). O `infra/ec2/load-env.sh` usa `PARAM_PATH` (padrão `/proto2/prod/`) e grava `.env` na raiz do repositório em que está instalado. Na sprint 1, o `deploy.sh` (removido na #87) informava `PARAM_PATH=/proto1/prod/`.
 
 | Parâmetro | Origem do valor |
 |---|---|
 | `/proto2/prod/DATABASE_URL`, `/proto2/prod/JWT_SECRET`, `/proto2/prod/CSRF_SECRET` | Copiados de `/proto1/prod/` pelo `12_iam_ssm.sh` com `get-parameter --with-decryption` → `put-parameter`, sem imprimir os valores (os usuários continuam logando com a mesma sessão e o mesmo banco) |
-| `/proto2/prod/CSRF_TRUSTED_ORIGINS` | `https://<dist>.cloudfront.net`, gravado depois da criação da distribuição (#84) |
+| `/proto2/prod/CSRF_TRUSTED_ORIGINS` | `https://d650hdzjflpz8.cloudfront.net`, gravado depois da criação da distribuição (#84) |
 | `/proto2/prod/S3_BUCKET` | `proto2-media-grupob31641132` |
 | `/proto2/prod/STORAGE_BACKEND` | `s3` |
 | `/proto2/prod/AWS_REGION` | `us-east-2` |
 | `/proto2/prod/LOG_LEVEL` | `INFO` |
 | `/proto2/prod/QUEUE_BACKEND` | `sqs` |
-| `/proto2/prod/SQS_QUEUE_URL` | URL da `proto2-media-jobs` (#80) |
+| `/proto2/prod/SQS_QUEUE_URL` | `https://sqs.us-east-2.amazonaws.com/490711050705/proto2-media-jobs` (#80) |
 | `/proto2/prod/USER_QUOTA_BYTES` | `104857600` |
-| `/proto2/prod/IMAGE_TAG` | SHA da versão em produção; atualizado pelo `18_deploy.sh` (#87) |
+| `/proto2/prod/IMAGE_TAG` | SHA da versão em produção (`0003643c7fc0b4b737c98c39a6229be98eb35538` desde 2026-12-09, report 19; antes, `832e7eaa` do report 18); atualizado pelo `18_deploy.sh` (#87) |
 | `/proto2/infra/ORIGIN_VERIFY_SECRET` | `openssl rand -hex 32`. Criado pelo `12_iam_ssm.sh` (#81); o `14_alb.sh` (#83) o cria se ainda não existir. Lido só pelos scripts do ALB e da CloudFront, nunca pelas instâncias |
 
 ### 8.15 Application Load Balancer
 
-[Report 14](aws/report_14_alb.md), script `infra/scripts/14_alb.sh`, responsável Thalys Yago.
+[Report 14](aws/report_14_alb.md), script `infra/scripts/14_alb.sh`, responsável Thalys Yago. Criado em 2026-12-07 (#83).
 
 | Item | Valor |
 |---|---|
@@ -1593,7 +1617,7 @@ Todos `SecureString` (mesmo motivo do ADR-014). O `infra/ec2/load-env.sh` usa `P
 | DNS | `proto2-alb-516917016.us-east-2.elb.amazonaws.com` (origem da CloudFront, #84; acesso direto bloqueado pelo SG) |
 | Subnets | `proto1-public-a` (`subnet-020460f423e4aa900`) e `proto1-public-b` (`subnet-030019050f42c15e0`); o ALB exige 2 AZs |
 | SG | `proto2-sg-alb` (`sg-06c2cf301fb1fdb9b`) |
-| Listener | HTTP :80. Regra de prioridade 1: header `X-Origin-Verify` igual ao segredo → *forward* para `proto2-tg-app`. Ação padrão: resposta fixa **403** ("acesso direto não permitido") |
+| Listener | HTTP :80. Regra de prioridade 1: header `X-Origin-Verify` igual ao segredo → *forward* para `proto2-tg-app`. Ação padrão: resposta fixa **403** (`Acesso direto nao permitido`) |
 | Target group | `proto2-tg-app` (`targetgroup/proto2-tg-app/4501e6a66fc351c1`): HTTP :80, tipo `instance`, health check `GET /api/health/live` (intervalo 15 s, timeout 10 s, 2 sucessos, 5 falhas, código 200; eram 5 s e 3 falhas até o report 19, ADR-039), deregistration delay 30 s, sem stickiness |
 | Idle timeout | 60 s (padrão; o upload não passa pelo ALB) |
 
@@ -1605,12 +1629,12 @@ Atrás do ALB, o Nginx das instâncias roda no modo HTTP (sem certificado): no m
 
 [Report 15](aws/report_15_cloudfront.md), script `infra/scripts/15_cloudfront.sh`, responsável Gabriel Lopes. Feito em duas etapas:
 
-1. **PoC na frente da `proto1-app`:** origem `52-15-241-143.sslip.io` (HTTPS, certificado Let's Encrypt), `https://<dist>.cloudfront.net` acrescentada a `/proto1/prod/CSRF_TRUSTED_ORIGINS` e deploy da `proto1-app`. Valida cadastro, login, CSRF e cookie `__Host-` pelo domínio da CloudFront antes de existir ALB.
+1. **PoC na frente da `proto1-app`:** origem `52-15-241-143.sslip.io` (HTTPS, certificado Let's Encrypt), `https://dtc04jzwbvzxu.cloudfront.net` acrescentada a `/proto1/prod/CSRF_TRUSTED_ORIGINS` e deploy da `proto1-app`. Valida cadastro, login, CSRF e cookie `__Host-` pelo domínio da CloudFront antes de existir ALB.
 2. **Versão final na frente do ALB** (depois da #83), criada pelo script a partir de `infra/cloudfront/proto2-cdn.json`.
 
-**PoC concluída em 2026-12-08** (Gabriel Lopes, pelo console; [report 15](aws/report_15_cloudfront.md), seções 4.1 e 7.1): distribuição `proto2-cdn-poc` (`EKBEILLIVPB4U`, `https://dtc04jzwbvzxu.cloudfront.net`), com `Project=proto2`, origem `52-15-241-143.sslip.io` (HTTPS only, TLSv1.2), os comportamentos da tabela abaixo e sem header secreto nem response headers policy (o HSTS ainda vem do Nginx da proto1). O endereço entrou em `/proto1/prod/CSRF_TRUSTED_ORIGINS` (retag `Project=proto2`, `PreviousProject=proto1`) e os containers da `proto1-app` foram recriados sem rebuild (seção 9.2). Cadastro, login, escrita com CSRF e logout funcionaram pelo domínio da CloudFront. A PoC sai do ar com a `proto1-app` no cutover (#87) e é apagada no teardown (#26).
+**PoC concluída em 2026-12-08** (Gabriel Lopes, pelo console; [report 15](aws/report_15_cloudfront.md), seções 4.1 e 7.1): distribuição `proto2-cdn-poc` (`EKBEILLIVPB4U`, `https://dtc04jzwbvzxu.cloudfront.net`), com `Project=proto2`, origem `52-15-241-143.sslip.io` (HTTPS only, TLSv1.2), os comportamentos da tabela abaixo e sem header secreto nem response headers policy (o HSTS ainda vem do Nginx da proto1). O endereço entrou em `/proto1/prod/CSRF_TRUSTED_ORIGINS` (retag `Project=proto2`, `PreviousProject=proto1`) e os containers da `proto1-app` foram recriados sem rebuild (seção 9.2). Cadastro, login, escrita com CSRF e logout funcionaram pelo domínio da CloudFront. Com o cutover (#87) a origem deixou de existir; a distribuição continua habilitada, sem servir a aplicação, até o teardown (#26).
 
-**Versão final criada em 2026-12-08** (Gabriel Lopes, pelo `15_cloudfront.sh` no CloudShell; [report 15](aws/report_15_cloudfront.md), seções 4.2 e 7.2): distribuição `proto2-cdn` (`E1E4PFN2G17WF5`), endereço público **`https://d650hdzjflpz8.cloudfront.net`**, com a configuração da tabela abaixo e tags `Name=proto2-cdn`, `Project=proto2`, `Owner=Gabriel`. O endereço está em `/proto2/prod/CSRF_TRUSTED_ORIGINS` (seção 8.14) e no CORS do `proto2-media-<sufixo>` (seção 8.11). Verificado até o ALB: `/api/health/live` responde 503 do próprio ALB (header aceito, `proto2-tg-app` vazio até a #85) com HSTS de 1 ano; o ALB direto não responde fora da CloudFront. O login pelo navegador é verificado no deploy (#87).
+**Versão final criada em 2026-12-08** (Gabriel Lopes, pelo `15_cloudfront.sh` no CloudShell; [report 15](aws/report_15_cloudfront.md), seções 4.2 e 7.2): distribuição `proto2-cdn` (`E1E4PFN2G17WF5`), endereço público **`https://d650hdzjflpz8.cloudfront.net`**, com a configuração da tabela abaixo e tags `Name=proto2-cdn`, `Project=proto2`, `Owner=Gabriel`. O endereço está em `/proto2/prod/CSRF_TRUSTED_ORIGINS` (seção 8.14) e no CORS do `proto2-media-<sufixo>` (seção 8.11). Verificado até o ALB: `/api/health/live` respondeu 503 do próprio ALB (header aceito, `proto2-tg-app` ainda vazio) com HSTS de 1 ano; o ALB direto não responde fora da CloudFront. Com o ASG do app (#85) a aplicação passou a abrir por esse endereço (report 16, seção 7.2) e, depois do deploy da `main`, `/api/health` → `{"status":"ok","db":"ok"}` (report 18, seção 7.3).
 
 | Item | Valor |
 |---|---|
@@ -1625,11 +1649,11 @@ Atrás do ALB, o Nginx das instâncias roda no modo HTTP (sem certificado): no m
 | Price class | `PriceClass_100` (América do Norte e Europa; mais barata) |
 | Origin response timeout | 30 s (padrão; o upload não passa pela CloudFront) |
 
-**Por que `AllViewerExceptHostHeader`:** no PoC a origem é HTTPS, e encaminhar o `Host` da CloudFront faria a CloudFront validar o certificado da origem contra `<dist>.cloudfront.net`, o que falha. A API não usa o `Host` (o CSRF compara só o `Origin`), então a mesma política serve às duas etapas.
+**Por que `AllViewerExceptHostHeader`:** no PoC a origem é HTTPS, e encaminhar o `Host` da CloudFront faria a CloudFront validar o certificado da origem contra `dtc04jzwbvzxu.cloudfront.net`, o que falha. A API não usa o `Host` (o CSRF compara só o `Origin`), então a mesma política serve às duas etapas.
 
 ### 8.17 Auto Scaling do app (#85)
 
-[Report 16](aws/report_16_asg_app.md), script `infra/scripts/16_asg_app.sh`, responsável Jailson Zarur. **Criado em 2026-12-08** (pelo `16_asg_app.sh` no CloudShell; report 16, seções 4 e 7): launch template `lt-0c7fe1b73c6f2c303` e grupo `proto2-asg-app` com 1 instância, rodando o SHA `d7145386f3b2a20dc390c7de3e1aea1ff70e5487` da `dev`. A primeira instância ficou saudável no `proto2-tg-app` em cerca de 2 min 30 s e a aplicação passou a abrir por `https://d650hdzjflpz8.cloudfront.net` (cadastro, login, edição do perfil, upload e logout pelo navegador). No teste com `stress-ng`, o alarme de CPU levou o grupo de 1 a 3 instâncias e, 15 min depois do fim da carga, de volta a 1. O de memória, com o `stress-ng --vm-bytes 1150M`, levou a média a 81% e o grupo de 1 a 2 instâncias, 4 s depois do alarme, e de volta a 1 cerca de 16 min depois do fim da carga (report 16, seção 7.5; o primeiro teste, com `--vm-bytes 60%`, não ocupava memória suficiente, seção 10).
+[Report 16](aws/report_16_asg_app.md), script `infra/scripts/16_asg_app.sh`, responsável Jailson Zarur. **Criado em 2026-12-08** (pelo `16_asg_app.sh` no CloudShell; report 16, seções 4 e 7): launch template `lt-0c7fe1b73c6f2c303` e grupo `proto2-asg-app` com 1 instância, rodando o SHA `d7145386f3b2a20dc390c7de3e1aea1ff70e5487` da `dev`; depois rodou a `main` `832e7eaa` (report 18) e, desde 2026-12-09, a `0003643c` (report 19). A primeira instância ficou saudável no `proto2-tg-app` em cerca de 2 min 30 s e a aplicação passou a abrir por `https://d650hdzjflpz8.cloudfront.net` (cadastro, login, edição do perfil, upload e logout pelo navegador). No teste com `stress-ng`, o alarme de CPU levou o grupo de 1 a 3 instâncias e, 15 min depois do fim da carga, de volta a 1. O de memória, com o `stress-ng --vm-bytes 1150M`, levou a média a 81% e o grupo de 1 a 2 instâncias, 4 s depois do alarme, e de volta a 1 cerca de 16 min depois do fim da carga (report 16, seção 7.5; o primeiro teste, com `--vm-bytes 60%`, não ocupava memória suficiente, seção 10).
 
 **Launch template `proto2-lt-app`:**
 
@@ -1668,7 +1692,7 @@ A primeira instância do grupo aplica as migrações pendentes no RDS; por isso 
 
 [Report 17](aws/report_17_asg_worker.md), script `infra/scripts/17_asg_worker.sh`, responsável José Victor. **Verificado ponta a ponta em 2026-12-08:** com o grupo em 0, um vídeo enviado pela CloudFront ficou `ready` 3 min 34 s depois do envio (worker com a mensagem em 3 min 27 s, RNF-06), e o grupo voltou a 0 ~12 min depois; com o worker já ligado, um vídeo de 1 min em 1080p ficou `ready` com as três versões 1 min 3 s depois do fim do upload (RNF-04); a falha transitória com três recebimentos e a ida para a DLQ foram verificadas em 2026-12-07 (report 17, seção 7).
 
-**Launch template `proto2-lt-worker`:** AMI do Amazon Linux 2023 resolvida pelo próprio template (`resolve:ssm:` do parâmetro público, sempre a mais recente), tipo **`c7i-flex.large`** (2 vCPU, 4 GB, sem crédito de CPU limitando a transcodificação, ADR-028), SG `proto2-sg-worker`, instance profile `proto2-worker-role`, IMDSv2 com hop limit 2, gp3 de 20 GB criptografado, sem key pair e user data `infra/ec2/user-data-worker.sh`: Docker + Compose, clone em `/opt/proto2`, `load-env.sh` (`/proto2/prod/`), checkout do SHA de `IMAGE_TAG` e `docker compose -f docker-compose.worker.yml pull` e `up -d` (`RUN_MIGRATIONS=0`, seção 9.1). Sem CloudWatch Agent: a escala é pela fila, não pela RAM.
+**Launch template `proto2-lt-worker`** (`lt-0855f22bc0248e9c1`): AMI do Amazon Linux 2023 resolvida pelo próprio template (`resolve:ssm:` do parâmetro público, sempre a mais recente), tipo **`c7i-flex.large`** (2 vCPU, 4 GB, sem crédito de CPU limitando a transcodificação, ADR-028), SG `proto2-sg-worker`, instance profile `proto2-worker-role`, IMDSv2 com hop limit 2, gp3 de 20 GB criptografado, sem key pair e user data `infra/ec2/user-data-worker.sh`: Docker + Compose, clone em `/opt/proto2`, `load-env.sh` (`/proto2/prod/`), checkout do SHA de `IMAGE_TAG` e `docker compose -f docker-compose.worker.yml pull` e `up -d` (`RUN_MIGRATIONS=0`, seção 9.1). Sem CloudWatch Agent: a escala é pela fila, não pela RAM.
 
 **Grupo `proto2-asg-worker`:**
 
@@ -1679,7 +1703,7 @@ A primeira instância do grupo aplica as migrações pendentes no RDS; por isso 
 | Health check | tipo EC2 (o worker não recebe tráfego) |
 | Scale-out | alarme `proto2-worker-backlog-high` em `ApproximateNumberOfMessagesVisible` da `proto2-media-jobs` (Maximum, métrica de 1 min, 1 período; sem dado não dispara) → política `proto2-worker-scale-out`, step scaling com capacidade exata: ≥ 1 mensagem → 1 instância; ≥ 4 → 2; ≥ 8 → 3; warm-up de 300 s |
 | Scale-in | alarme `proto2-worker-backlog-empty`: `ApproximateNumberOfMessagesVisible + ApproximateNumberOfMessagesNotVisible = 0` (metric math) por 10 min (sem dado conta como vazia) → política `proto2-worker-scale-in`, capacidade exata 0. Contar as "não visíveis" evita desligar um worker no meio de um job |
-| Ações agendadas | mínimo 1 das 08:00 às 22:00 (Brasília) no dia da apresentação (`proto2-worker-apresentacao-inicio/-fim`, 09/12) e no do teste de carga (`proto2-worker-carga-*`, criadas com `LOAD_TEST_DAY`); evitam a partida a frio de ~3–4 min |
+| Ações agendadas | mínimo 1 das 08:00 às 22:00 (Brasília) no dia da apresentação (`proto2-worker-apresentacao-inicio/-fim`, 09/12, criadas pelo script); a janela do teste de carga (`proto2-worker-carga-*`) é criada com `LOAD_TEST_DAY` ou pelos comandos da seção 8 do report 17 e não existia no fim do report 17; evitam a partida a frio de ~3–4 min |
 | Métricas do grupo | habilitadas (1 min, gratuitas): capacidade desejada e instâncias InService para as evidências |
 
 Por que não escalar pela CPU: um único job de FFmpeg já leva a CPU a 100% e criaria instâncias sem demanda; e, com mínimo 0, não há instância para medir CPU (ADR-021). No scale-in, o `SIGTERM` devolve à fila qualquer job em andamento (seção 5.10). Com capacidade exata, um degrau de descida (ex.: de 3 para 2 instâncias quando as visíveis caem abaixo de 8) pode encerrar um worker ocupado: o job volta à fila e é refeito, o que a idempotência do worker permite.
@@ -1720,7 +1744,7 @@ Uma fila sem atividade por ~6 h deixa de publicar métricas no CloudWatch, e ela
 |---|---|---|
 | `api` | `RUN_MIGRATIONS=0` (sem banco, o Alembic derrubaria o container) | `GET /api/health/live` → 200 `{"status":"ok"}`; qualquer outro status falha na hora |
 | `worker` | fila em memória (padrão) | `Worker pronto` no log, `ffprobe` presente e `docker stop` → código de saída 0 (o SIGTERM é tratado, #72) |
-| `web` | `--add-host api:127.0.0.1` (sem resolver o host do `proxy_pass` o Nginx não inicia) | `GET /` → 200 e `nginx -t` dentro do container, com a configuração que o `40-https.sh` ativou ao iniciar |
+| `web` | `--add-host api:127.0.0.1` (sem resolver o host do `proxy_pass` o Nginx não inicia) | `GET /` → 200 e `nginx -t` dentro do container, com o `default.conf` (só HTTP, #87) |
 
 O **publish** só roda em `push` e `workflow_dispatch`, depois que as três imagens passaram, e reaproveita o cache `gha` do smoke (as camadas não são reconstruídas). Se uma imagem falhar, **nenhuma das três é publicada**, nem com o SHA nem com o nome da branch: todo SHA no GHCR tem as três imagens, que o deploy usa com o mesmo `IMAGE_TAG`. Em `pull_request` roda só o smoke, sem login no GHCR. Para rodar o smoke test localmente: `docker build -t smoke-api --target api backend && bash .github/scripts/smoke-test.sh api smoke-api` (o mesmo para `worker` e `web`, este com `frontend` como contexto).
 
@@ -1745,7 +1769,7 @@ Detalhes no [report 07](aws/report_07_deploy.md) (ADR-015). Na `proto1-app`, pel
 
 ### 9.3 Walking skeleton da sprint 2 (#83–#85)
 
-Assim que existirem o ALB (#83), a CloudFront final (#84) e o ASG do app (#85), um commit da `dev` é servido por CloudFront → ALB → ASG, com as imagens publicadas pela #65. Não pode ser a `main`: até o PR `dev → main`, ela não tem imagens no GHCR (o `images.yml` só existe na `dev`) e o `Dockerfile` dela gera uma API quebrada (seção 9.2). Serve qualquer SHA da `dev` a partir do merge do #105 (`d7b450e`). Isso valida cedo rede, SGs, roles, Parameter Store, GHCR, health check e cookie/CSRF no domínio novo. Daí em diante, o ambiente roda commits da `dev` para testes de integração e, depois do freeze, só da `main` (seção 9.4).
+Assim que existirem o ALB (#83), a CloudFront final (#84) e o ASG do app (#85), um commit da `dev` é servido por CloudFront → ALB → ASG, com as imagens publicadas pela #65. Não pode ser a `main`: até o PR `dev → main`, ela não tem imagens no GHCR (o `images.yml` só existe na `dev`) e o `Dockerfile` dela gerava uma API quebrada (seção 9.1). Serve qualquer SHA da `dev` a partir do merge do #105 (`d7b450e`). A partir do PR #127 (`dev → main`, 2026-12-08) a `main` também tem imagens no GHCR. Isso valida cedo rede, SGs, roles, Parameter Store, GHCR, health check e cookie/CSRF no domínio novo. Daí em diante, o ambiente roda commits da `dev` para testes de integração e, depois do freeze, só da `main` (seção 9.4).
 
 **Feito em 2026-12-08** (report 16): o commit `d7145386` da `dev` é servido por CloudFront → ALB → ASG, com as imagens do GHCR.
 
@@ -1753,37 +1777,38 @@ Assim que existirem o ALB (#83), a CloudFront final (#84) e o ASG do app (#85), 
 
 Detalhes no [report 18](aws/report_18_deploy_proto2.md) (ADR-025).
 
-1. Push na `dev` ou na `main` → CI verde → `images.yml` publica `api`, `worker` e `web` com a tag = SHA.
+1. Push na `dev` ou na `main` → `images.yml` faz o smoke test e publica `api`, `worker` e `web` com a tag = SHA; o `ci.yml` roda em paralelo e precisa estar verde antes do deploy.
 2. No CloudShell: `IMAGE_TAG=<sha> bash infra/scripts/18_deploy.sh`, que:
    1. confere, antes de mudar qualquer coisa, que o SHA tem as imagens `api`, `web` e `worker` no GHCR e os dois arquivos compose, e que o SHA em produção não tem migração que o novo não conhece (comparação pela API do GitHub; ADR-037);
    2. grava `/proto2/prod/IMAGE_TAG` e mostra o comando de rollback com o SHA anterior;
    3. dispara `aws autoscaling start-instance-refresh` em `proto2-asg-app` (`MinHealthyPercentage=100`, `MaxHealthyPercentage=200`, `SkipMatching=false`: sobe a instância nova antes de tirar a antiga) e em `proto2-asg-worker`; um grupo em 0 instâncias não é trocado, porque a próxima já nasce com o SHA novo;
-   4. acompanha o refresh até terminar, com um `curl` por segundo em `/api/health` pela CloudFront, e mostra quantas respostas não foram 200.
-3. Cada instância nova roda o user data: Docker + CloudWatch Agent → `load-env.sh` → checkout do SHA → `docker compose pull` → `up -d`. No app, o Alembic aplica migrações pendentes com advisory lock (ADR-027).
+   4. acompanha o refresh (estado a cada 15 s, até 30 min), com um `curl` por segundo em `/api/health` pela CloudFront gravado em `infra/.state/deploy-<sha7>-disponibilidade.log`, mostra quantas respostas não foram 200 e no fim confere `/api/health` (para se não for 200).
+3. Cada instância nova roda o user data. No app: Docker → checkout do SHA de `IMAGE_TAG` → CloudWatch Agent → `load-env.sh` → `docker compose pull` → `up -d --wait`; no worker: Docker → `load-env.sh` → checkout → `pull` → `up -d`. No app, o Alembic aplica migrações pendentes com advisory lock (ADR-027).
 4. O ASG só encerra a instância antiga depois que a nova passa no health check do ALB (`/api/health/live`).
-5. Smoke test: `curl -s https://<dist>.cloudfront.net/api/health` → `{"status":"ok","db":"ok"}` e um upload pela interface.
+5. Smoke test: `curl -s https://d650hdzjflpz8.cloudfront.net/api/health` → `{"status":"ok","db":"ok"}` e um upload pela interface.
 
 Instâncias criadas por scale-out leem o mesmo `IMAGE_TAG`, então o grupo inteiro roda sempre a mesma versão. **Rollback:** rodar o `18_deploy.sh` com o SHA anterior; o script recusa um SHA que não conhece uma migração já aplicada (por isso o *expand/contract* da seção 5.9). O deploy continua manual: um merge só publica imagens (ADR-031).
 
-**Deploy final feito em 2026-12-08** (report 18): a `main` (`832e7eaa`, merge do PR #127 `dev → main`) substituiu o SHA da `dev` do walking skeleton. O refresh do app levou 6 min 34 s, com **380 de 380** respostas HTTP 200 no `/api/health` durante a troca.
+**Deploy final feito em 2026-12-08** (report 18): a `main` (`832e7eaa`, merge do PR #127 `dev → main`) substituiu o SHA da `dev` do walking skeleton. O refresh do app levou 6 min 34 s, com **380 de 380** respostas HTTP 200 no `/api/health` durante a troca. Em 2026-12-09 a `main` `0003643c` (PR #135, com as correções #129 e #130) foi implantada do mesmo jeito (report 19).
 
 **Qual commit roda na AWS (ADR-031):** há um só ambiente; o que está no ar é o SHA gravado em `IMAGE_TAG`.
 
 - **Até o feature freeze (05/12):** pode rodar commits da `dev`, para testar a integração com CloudFront, ALB, S3, SQS e workers. Quem implanta avisa a equipe.
 - **Depois do freeze:** só commits da `main` (apresentação, teste de carga e validação).
 - **Migrações:** um SHA que já aplicou migração no RDS não pode ser trocado por um SHA mais antigo, que não conhece a revisão nova (o Alembic falha na subida). Por isso, depois de implantar a `dev`, só se volta a implantar a `main` quando ela já contém esse commit, ou seja, depois do PR `dev → main`.
+- **Exceção registrada:** o walking skeleton só ficou pronto em 08/12, depois do freeze, e rodou o `d7145386` da `dev` até o deploy da `main` no mesmo dia (reports 16 e 18).
 
 ### 9.5 Cutover da `proto1-app` (#85 e #87)
 
 O RDS é compartilhado. Se a `proto1-app` reiniciar depois que uma migração da sprint 2 chegar ao banco, o Alembic dela (versão antiga) não reconhece a revisão nova e o container entra em loop de reinício. Por isso a ordem é:
 
-1. Walking skeleton da sprint 2 validado por `https://<dist>.cloudfront.net` (seção 9.3).
-2. **Parar a `proto1-app`** antes do primeiro deploy que traga migração da sprint 2 (a #64 é a primeira). **Feito em 2026-12-08** (`i-0aef26cfc5b4bbb7f`), antes de a primeira instância do `proto2-asg-app` aplicar a migração (report 16, seção 2). Os passos 3 a 5 continuam com a #87.
+1. Walking skeleton da sprint 2 validado por `https://d650hdzjflpz8.cloudfront.net` (seção 9.3).
+2. **Parar a `proto1-app`** antes do primeiro deploy que traga migração da sprint 2 (a #64 é a primeira). **Feito em 2026-12-08** (`i-0aef26cfc5b4bbb7f`), antes de a primeira instância do `proto2-asg-app` aplicar a migração (report 16, seção 2).
 3. **Liberar o Elastic IP** `proto1-eip` (cobra por hora mesmo com a instância parada). **Feito em 2026-12-08** (report 18, seção 4.2).
 4. Remover do `proto1-sg-db` a regra que aceita o `proto1-sg-web`. **Feito em 2026-12-08** (report 18, seção 7.4): o banco aceita só o `proto2-sg-app` e o `proto2-sg-worker`.
 5. Registrar no report 18 o novo endereço público e o que foi aposentado. **Feito** (report 18, seções 4.2 e 6).
 
-A instância parada, o `proto1-sg-web`, a `proto1-ec2-role` e os parâmetros `/proto1/prod/*` são apagados no teardown (#26), depois da nota. O endereço `52-15-241-143.sslip.io` deixa de responder no cutover.
+A instância parada, o `proto1-sg-web`, a `proto1-ec2-role`, os parâmetros `/proto1/prod/*` e a distribuição `proto2-cdn-poc` são apagados no teardown (#26), depois da nota. O endereço `52-15-241-143.sslip.io` deixa de responder no cutover.
 
 ---
 
@@ -1893,7 +1918,8 @@ Como o GitHub não "vê" o console da AWS, cada recurso criado gera **evidência
 | 16 | Launch template e Auto Scaling da aplicação | `16_asg_app.sh` | #85 | Jailson Zarur |
 | 17 | Auto Scaling dos workers pela fila | `17_asg_worker.sh` | #86 | José Victor |
 | 18 | Deploy por instance refresh e cutover da proto1 | `18_deploy.sh` | #87 | Jailson Zarur |
-| 08 | Teardown e custos (proto1 + proto2) | `99_teardown.sh` | #26 | Gabriel Lopes |
+| 19 | Health check tolerante e escala por requisições no ASG do app | `19_app_resiliencia.sh` | #130 | José Victor |
+| 08 | Teardown e custos (proto1 + proto2) | `99_teardown.sh` (pendente) | #26 | Gabriel Lopes |
 
 **Template de report** (`docs/aws/TEMPLATE_report.md`):
 
@@ -1957,7 +1983,7 @@ Na sprint 2, a seção 6 do report inclui as tags de cada recurso (`Project`, `P
 - IDs criados são gravados em `infra/.state/outputs.env` (no `.gitignore`) para uso pelos scripts seguintes.
 - `lib.sh` concentra o log de cada passo (`log`/`fail`), a checagem de variáveis (`require_env`), as tags padrão (`tag_spec`: `Name`, `Project`, `Owner`), a gravação dos IDs (`save_output`) e, na sprint 2, `retag_as_proto2` (aplica `Project=proto2` e `PreviousProject=proto1` a um recurso modificado).
 - Segredos gerados pelos scripts (`openssl rand -hex 32`) vão direto para o Parameter Store, nunca para a saída do terminal.
-- **`99_teardown.sh` (#26):** lista os recursos por tag (`resourcegroupstaggingapi get-resources` com `Project=proto1` e `Project=proto2`), mostra a ordem de exclusão e só apaga com uma flag explícita; o padrão é *dry-run*.
+- **`99_teardown.sh` (pendente, #26):** vai listar os recursos por tag (`resourcegroupstaggingapi get-resources` com `Project=proto1` e `Project=proto2`), mostrar a ordem de exclusão e só apagar com uma flag explícita; o padrão é *dry-run*.
 
 ### 10.6 Registro do trabalho da equipe
 
@@ -1986,7 +2012,7 @@ O roteiro da apresentação e a tabela de contribuições ficam em [`apresentaca
 - **Identidade:** cada integrante configura `git config user.name` e `user.email` com o **mesmo email da conta GitHub**.
 - **Pareamento:** `Co-authored-by: Nome <email>` no final da mensagem quando duas pessoas da equipe trabalharem juntas.
 - **GitHub Projects:** quadro `aws-prototype-tes-issues` ligado às issues (Backlog → In progress → In review → Done).
-- **Milestones:** sprint 1 em M0–M3; sprint 2 em `M4 — Fundação da sprint 2`, `M5 — Mídia, processamento e infraestrutura`, `M6 — Escala e deploy` e `M7 — Entrega da sprint 2` (issues #62 a #91, mais a #26 reescopada).
+- **Milestones:** sprint 1 em M0–M3; sprint 2 em `M4 — Fundação da sprint 2`, `M5 — Mídia, processamento e infraestrutura`, `M6 — Escala e deploy` e `M7 — Entrega da sprint 2` (issues #62 a #91 e #107, mais a #26 reescopada).
 - **Evidência para a apresentação:** `git shortlog -sne`, *Insights → Contributors* e a lista de issues fechadas por responsável e por milestone.
 
 ---
@@ -2010,22 +2036,22 @@ O roteiro da apresentação e a tabela de contribuições ficam em [`apresentaca
 - [x] Headers de segurança no Nginx (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, HSTS).
 - [x] Reports e prints revisados: nenhuma senha, chave, segredo ou valor decifrado do Parameter Store.
 
-**Sprint 2** (a conferir na #89 e na revisão final, #90):
+**Sprint 2** (conferida na revisão final, #90; os itens de produção dependem da validação da #89):
 
-- [ ] Cada usuário só acessa os próprios arquivos: toda consulta filtra por `owner_id`; arquivo de outro usuário → **404** (ADR-029); testes de IDOR automatizados (#70) e em produção (#89).
+- [ ] Cada usuário só acessa os próprios arquivos: toda consulta filtra por `owner_id`; arquivo de outro usuário → **404** (ADR-029); testes de IDOR automatizados (#70, feitos) e em produção (#89).
 - [ ] URLs pré-assinadas geradas só depois da checagem de dono e com no máximo 1 h de validade; nunca registradas em log.
-- [ ] POST pré-assinado com `key` exata, `Content-Type` exato, `content-length-range` até o tamanho reservado e validade de 15 min: o navegador não consegue gravar em outra chave nem enviar arquivo maior.
-- [ ] Tipo real conferido pelos magic bytes no `complete`; arquivo divergente apagado e cota devolvida.
-- [ ] Cota com reserva atômica (sem corrida entre uploads simultâneos).
-- [ ] Imagens: `MAX_IMAGE_PIXELS` contra bomba de descompressão; miniaturas sem EXIF; GPS exibido só ao dono.
-- [ ] SVG lido com `defusedxml` (sem entidades externas), exibido só em `<img>` e baixado como `attachment`; nada de `dangerouslySetInnerHTML`.
-- [ ] FFmpeg chamado sem shell, com timeout, limite de duração e diretório temporário por job; worker sem nenhuma porta de entrada.
-- [ ] Upload ao S3 por axios separado, sem cookie e sem header CSRF (o token não vaza para fora da origem).
-- [ ] ALB acessível só pela CloudFront: SG com a prefix list `com.amazonaws.global.cloudfront.origin-facing` + header `X-Origin-Verify` (sem ele, 403); segredo em `/proto2/infra/`, fora do alcance das instâncias.
-- [ ] HTTPS obrigatório na CloudFront (redirect) e HSTS pela response headers policy; cookie `__Host-`/`Secure` mantido (ADR-020).
+- [x] POST pré-assinado com `key` exata, `Content-Type` exato, `content-length-range` até o tamanho reservado e validade de 15 min: o navegador não consegue gravar em outra chave nem enviar arquivo maior.
+- [x] Tipo real conferido pelos magic bytes no `complete`; arquivo divergente apagado e cota devolvida.
+- [x] Cota com reserva atômica (sem corrida entre uploads simultâneos).
+- [x] Imagens: `MAX_IMAGE_PIXELS` contra bomba de descompressão; miniaturas sem EXIF; GPS exibido só ao dono.
+- [x] SVG lido com `defusedxml` (sem entidades externas), exibido só em `<img>` e baixado como `attachment`; nada de `dangerouslySetInnerHTML`.
+- [x] FFmpeg chamado sem shell, com timeout, limite de duração e diretório temporário por job; worker sem nenhuma porta de entrada.
+- [x] Upload ao S3 por axios separado, sem cookie e sem header CSRF (o token não vaza para fora da origem).
+- [x] ALB acessível só pela CloudFront: SG com a prefix list `com.amazonaws.global.cloudfront.origin-facing` + header `X-Origin-Verify` (sem ele, 403); segredo em `/proto2/infra/`, fora do alcance das instâncias. Conferido nos reports 14 e 15.
+- [x] HTTPS obrigatório na CloudFront (redirect) e HSTS pela response headers policy gerenciada `SecurityHeadersPolicy`; cookie `__Host-`/`Secure` mantido (ADR-020). Conferido no report 15.
 - [x] Instâncias do app aceitam só o SG do ALB; workers sem inbound; RDS aceitando só `proto2-sg-app` e `proto2-sg-worker` (regra do `proto1-sg-web` removida no cutover). Conferido nos reports 13, 16 e 18.
-- [ ] Roles separadas por função, com mínimo privilégio (seção 8.13); bucket com Block Public Access e CORS restrito à origem da aplicação.
-- [ ] Imagens Docker sem segredos (o `.env` só existe na instância, gerado do Parameter Store).
+- [x] Roles separadas por função, com mínimo privilégio (seção 8.13); bucket com Block Public Access e CORS restrito à origem da aplicação (só a CloudFront). Conferido nos reports 10, 12 e 15.
+- [x] Imagens Docker sem segredos (o `.env` só existe na instância, gerado do Parameter Store).
 - [ ] Reports, prints e relatório do Locust sem segredos, sem `fields` de upload e sem URLs pré-assinadas válidas.
 
 ---
@@ -2039,7 +2065,7 @@ A conta está no **plano gratuito da nova experiência**: créditos iniciais (US
 | Recurso | Custo aproximado | Cuidado |
 |---|---|---|
 | ALB `proto2-alb` | ~US$ 12 (hora + LCU) | Um ALB só (sem o LB2, ADR-021) |
-| IPv4 públicos (2 do ALB, 1 por instância, EIP até o cutover) | ~US$ 0,005/h cada → ~US$ 8–10 | Liberar o `proto1-eip` no cutover |
+| IPv4 públicos (2 do ALB, 1 por instância; o `proto1-eip` foi liberado em 08/12) | ~US$ 0,005/h cada → ~US$ 8–10 | Liberar o `proto1-eip` no cutover |
 | EC2 app `t3.small` *unlimited* (1–2 instâncias) | ~US$ 5–10 com escala agendada (~US$ 10–20 se 24/7) | Ações agendadas zerando o grupo de madrugada (ADR-032) |
 | EC2 workers `c7i-flex.large` (~30 h ligados) | ~US$ 3 | Mínimo 0; mínimo 1 só na demo e no teste de carga |
 | RDS `db.t4g.micro` (já existe) | ~US$ 8–10 | Parar quando não usar por dias (religa sozinho após 7 dias parado) |
@@ -2058,7 +2084,7 @@ A conta está no **plano gratuito da nova experiência**: créditos iniciais (US
 
 ## 14. Fora do escopo / evoluções futuras
 
-Antecipados e entregues: HTTPS (ADR-012, depois ADR-020) e JWT em cookie `HttpOnly` (ADR-010) na sprint 1; ALB + Auto Scaling usando a subnet pública B, `99_teardown.sh` (#26) e testes do `S3StorageService` com `moto` (#67) na sprint 2.
+Antecipados e entregues: HTTPS (ADR-012, depois ADR-020) e JWT em cookie `HttpOnly` (ADR-010) na sprint 1; ALB + Auto Scaling usando a subnet pública B e testes do `S3StorageService` com `moto` (#67) na sprint 2.
 
 Continuam fora do escopo:
 
@@ -2070,9 +2096,9 @@ Continuam fora do escopo:
 - Terraform/CloudFormation.
 - Pastas, lixeira, compartilhamento de arquivos entre usuários, versionamento de arquivos.
 - Substituir o conteúdo de um arquivo mantendo o registro (RF-2.4 interpretado como edição de metadados, ADR-029).
-- Itens da lista de corte, se não entrarem: reprocessar arquivo com falha, capa embutida dos áudios, visualização em lista, autocomplete de tags.
+- Itens cortados da sprint 2: reprocessar arquivo com falha, visualização em lista, autocomplete de tags.
 - Refresh token; recuperação de senha por email (SES); papéis/admin.
-- Remover o `UploadFile` do `user_service.update_avatar` (ADR-016; os services novos já seguem o ADR-030).
+- Remover o método legado `StorageService.upload(key, UploadFile)`, sem uso, último import de `fastapi` em `services/storage/` (ADR-016 e ADR-030).
 
 ---
 
@@ -2093,7 +2119,7 @@ Preserva a autoria e a sequência TDD dos commits, que são critérios de avalia
 Nenhuma porta administrativa exposta, nenhuma chave `.pem` compartilhada, e cada sessão fica registrada no CloudTrail com a identidade de quem acessou.
 
 **ADR-005 — Ajustes de escopo pelo prazo de 1 semana** | 2026-11-04 | Aceita
-*Contexto:* o prazo de entrega é de 7 dias. *Decisão:* manter todos os requisitos e serviços planejados, mas trabalhar por contrato e stubs (seção 1.3), fazer deploy do esqueleto no dia 3, congelar funcionalidades no dia 5, reduzir cobertura para 70%, limitar testes de frontend a 3 arquivos e escrever scripts AWS CLI lineares. *Consequências:* menos garantias automatizadas no frontend e scripts menos robustos; compensado pelo checklist de validação manual em produção. Plano B documentado para RDS e S3.
+*Contexto:* o prazo de entrega é de 7 dias. *Decisão:* manter todos os requisitos e serviços planejados, mas trabalhar por contrato e stubs (seção 1.3 da versão da sprint 1, hoje seção 1.5), fazer deploy do esqueleto no dia 3, congelar funcionalidades no dia 5, reduzir cobertura para 70%, limitar testes de frontend a 3 arquivos e escrever scripts AWS CLI lineares. *Consequências:* menos garantias automatizadas no frontend e scripts menos robustos; compensado pelo checklist de validação manual em produção. Plano B documentado para RDS e S3.
 
 **ADR-006 — Acesso da equipe pela página Equipe do AWS Settings + CloudShell** | 2026-11-04 (revisada em 2026-11-05) | Aceita
 *Contexto:* a conta foi criada pela nova experiência da AWS (lançada em set/2026). Nela não dá para criar IAM users com senha de console; o acesso humano é por convite na página Equipe, e cada membro entra com o próprio AWS Builder ID. A versão anterior deste ADR (grupo de IAM users administradores) ficou inviável. *Decisão:* convidar os 4 membros para o projeto `proto1` pela página Equipe; nenhum IAM user nem access key para pessoas; CLI via CloudShell (ou `aws login`, com credenciais temporárias); a role da EC2 continua com mínimo privilégio; não ativar os recursos avançados. *Consequências:* configuração mais simples que a planejada (não há usuários, grupos nem senhas para gerenciar). Todos os membros são administradores do projeto, sem como restringir; isso é mitigado pela tag `Owner`, pelo CloudTrail (`onBehalfOf`) e pelo combinado de cada um mexer só na própria frente.
@@ -2142,19 +2168,19 @@ Nota (sprint 2): encerrado para o código novo pelo ADR-030.
 **Nota de revisão ao ADR-006 (issue #25):** o projeto do AWS Settings foi criado com o nome **`proto-tes`**, não `proto1`. O prefixo `proto1-` dos recursos e a tag `Project=proto1` não mudaram (§8.1).
 
 **ADR-018 — Apresentação sem slides (issue #27)** | 2026-11-16 | Aceita (altera a §4 original)
-*Contexto:* a §4 e a #27 previam slides em `docs/apresentacao/`. A especificação pede o protótipo funcionando, os passos executados e a colaboração de cada membro, e tudo isso já existe na aplicação em produção, no console da AWS, nos reports e no GitHub. *Decisão:* a apresentação é conduzida sem slides, seguindo o [`apresentacao/roteiro.md`](apresentacao/roteiro.md): demo ao vivo, recursos no console, trechos de código e a tabela de contribuições, com a ordem dos blocos e quem conduz cada parte. *Consequências:* nada a manter em paralelo com a documentação; a apresentação depende da EC2 e do RDS ligados, e o plano B passa a ser os prints dos reports e do checklist de validação, no lugar do vídeo gravado previsto na §1.3.
+*Contexto:* a §4 e a #27 previam slides em `docs/apresentacao/`. A especificação pede o protótipo funcionando, os passos executados e a colaboração de cada membro, e tudo isso já existe na aplicação em produção, no console da AWS, nos reports e no GitHub. *Decisão:* a apresentação é conduzida sem slides, seguindo o [`apresentacao/roteiro.md`](apresentacao/roteiro.md): demo ao vivo, recursos no console, trechos de código e a tabela de contribuições, com a ordem dos blocos e quem conduz cada parte. *Consequências:* nada a manter em paralelo com a documentação; a apresentação depende da EC2 e do RDS ligados, e o plano B passa a ser os prints dos reports e do checklist de validação, no lugar do vídeo gravado previsto na §1.3 da versão da sprint 1.
 
 **ADR-019 — Evolução para o SGM no mesmo repositório e na mesma conta; regra de tags proto1/proto2 (issue #62)** | 2026-11-25 | Aceita
 *Contexto:* a sprint 2 pede um sistema novo (SGM), mas autenticação, perfil, VPC, RDS, Parameter Store e o processo de trabalho da sprint 1 continuam servindo. A equipe precisa mostrar o que cada sprint criou ou alterou na AWS. *Decisão:* continuar no repositório `aws-prototype`, na conta e no projeto `proto-tes`. Recursos **novos** nascem com prefixo `proto2-` e tags `Project=proto2` e `Owner`; recursos **modificados** mantêm o nome e recebem `Project=proto2`, `PreviousProject=proto1` e o `Owner` de quem modificou; recursos **intocados** continuam `Project=proto1`. Nos scripts, `PROJECT="${PROJECT:-proto1}"` no `00_env.sh` e `retag_as_proto2` no `lib.sh`. *Alternativas:* repositório e conta novos (perderia histórico e duplicaria infraestrutura); renomear tudo para `proto2` (apagaria a diferença entre as sprints). *Consequências:* o teardown filtra por `Project` nas duas sprints; a tabela da seção 8.1 lista a situação de cada recurso.
 
 **ADR-020 — HTTPS com CloudFront na frente do ALB (issue #84)** | 2026-11-25 | Aceita (substitui o ADR-012 em produção depois do cutover)
-*Contexto:* com o ALB, o Let's Encrypt + sslip.io no Elastic IP (ADR-012) deixa de funcionar: o ALB não tem IP fixo e o desafio HTTP-01 cairia em qualquer uma das N instâncias. O certificado gratuito do ACM exige um domínio da equipe, que não existe. Sem HTTPS, o cookie `__Host-access_token` (`Secure`) e o CSRF de produção não funcionam. *Decisão:* uma distribuição CloudFront (`proto2-cdn`) com o certificado padrão `*.cloudfront.net`, origem no ALB por HTTP com o header secreto `X-Origin-Verify`; `/api/*` sem cache com a origin request policy `AllViewerExceptHostHeader`; `/assets/*` com cache; HSTS pela response headers policy; `CSRF_TRUSTED_ORIGINS=https://<dist>.cloudfront.net`. A CloudFront é validada antes na frente da `proto1-app` (PoC). *Alternativas:* domínio gratuito ou barato + ACM no ALB (dependência externa, prazo); NLB com Elastic IP e certificado em cada instância (renovação frágil); só HTTP (exigiria afrouxar cookie e CSRF). *Consequências:* HTTPS sem custo e sem domínio; o trecho CloudFront → ALB é HTTP dentro da rede da AWS, protegido pelo SG com prefix list e pelo header secreto; o endereço público passa a ser `https://<dist>.cloudfront.net`. Se o PoC falhar, o plano B é o domínio + ACM.
+*Contexto:* com o ALB, o Let's Encrypt + sslip.io no Elastic IP (ADR-012) deixa de funcionar: o ALB não tem IP fixo e o desafio HTTP-01 cairia em qualquer uma das N instâncias. O certificado gratuito do ACM exige um domínio da equipe, que não existe. Sem HTTPS, o cookie `__Host-access_token` (`Secure`) e o CSRF de produção não funcionam. *Decisão:* uma distribuição CloudFront (`proto2-cdn`) com o certificado padrão `*.cloudfront.net`, origem no ALB por HTTP com o header secreto `X-Origin-Verify`; `/api/*` sem cache com a origin request policy `AllViewerExceptHostHeader`; `/assets/*` com cache; HSTS pela response headers policy; `CSRF_TRUSTED_ORIGINS=https://<dist>.cloudfront.net`. A CloudFront é validada antes na frente da `proto1-app` (PoC). *Alternativas:* domínio gratuito ou barato + ACM no ALB (dependência externa, prazo); NLB com Elastic IP e certificado em cada instância (renovação frágil); só HTTP (exigiria afrouxar cookie e CSRF). *Consequências:* HTTPS sem custo e sem domínio; o trecho CloudFront → ALB é HTTP dentro da rede da AWS, protegido pelo SG com prefix list e pelo header secreto; o endereço público passa a ser `https://<dist>.cloudfront.net`. Se o PoC falhar, o plano B é o domínio + ACM. *Nota (revisão final, #90):* a PoC `proto2-cdn-poc` funcionou (#84) e a `proto2-cdn` (`d650hdzjflpz8.cloudfront.net`) está em produção desde o cutover (#87); o plano B não foi usado.
 
 **ADR-021 — SQS com workers por pull, sem um segundo balanceador; escala pelo backlog (issues #71, #72, #80 e #86)** | 2026-11-25 | Aceita
 *Contexto:* o pipeline proposto pela equipe tinha "Usuário → LB1 → servidores de app → mensageria → LB2 → servidores de vídeo". Um balanceador só distribui tráfego HTTP de entrada; numa fila, os consumidores **buscam** as mensagens. *Decisão:* Amazon SQS standard (`proto2-media-jobs`) com DLQ (`proto2-media-jobs-dlq`, `maxReceiveCount=3`); os workers fazem long polling e disputam as mensagens, e a própria fila distribui o trabalho e absorve picos. O ASG de workers escala por step scaling em `ApproximateNumberOfMessagesVisible` (≥ 1 → 1, ≥ 4 → 2, ≥ 8 → 3) e volta a 0 após 10 min com a fila vazia (visíveis + em processamento). *Alternativas:* manter o LB2 (o app chamaria os workers por HTTP; mais caro e sem ganho); RabbitMQ/Amazon MQ ou Redis numa EC2 (mais um servidor para manter); escalar workers por CPU (um único job de FFmpeg leva a CPU a 100% e, com mínimo 0, não há CPU para medir). *Consequências:* um ALB a menos (~US$ 12 no período); entrega *at-least-once* exige worker idempotente; com mínimo 0, o primeiro vídeo espera a partida a frio (~3–4 min), compensada por ação agendada na demo.
 
 **ADR-022 — Upload direto ao S3 com POST pré-assinado e reserva atômica de cota (issues #64, #67, #69 e #76)** | 2026-11-25 | Aceita
-*Contexto:* arquivos de até 100 MB passando pela API esbarrariam nos limites de corpo e de tempo de CloudFront, ALB e Nginx, ocupariam banda e CPU do app e dobrariam o tráfego. A equipe definiu uma cota de 100 MB por usuário. *Decisão:* upload em 3 passos: `POST /api/files/uploads` reserva a cota e devolve um POST pré-assinado (chave exata, `Content-Type` exato, `content-length-range [1, size_bytes]`, 15 min); o navegador envia direto ao S3 com um axios separado, sem cookie e sem CSRF; `POST /api/files/{id}/complete` confere tamanho e magic bytes e segue para o processamento. A cota conta **só os originais** e é reservada com `UPDATE users SET storage_used_bytes = storage_used_bytes + :n WHERE id = :id AND storage_used_bytes + :n <= :quota` (atômico e portátil para SQLite); é ajustada no `complete` e devolvida na exclusão, na falha e nos uploads abandonados (limpeza preguiçosa após 60 min). Em dev, o storage local emula o POST em `/api/files/_local-upload`, com token assinado. *Alternativas:* upload pela API, como o avatar (mais simples, mas com os limites acima); contar versões e miniaturas na cota (o usuário não saberia o tamanho final antes do processamento); checar a cota com `SUM` (corrida entre uploads simultâneos). *Consequências:* CORS no bucket; três chamadas por arquivo; a imagem de perfil continua pela API e fora da cota.
+*Contexto:* arquivos de até 100 MB passando pela API esbarrariam nos limites de corpo e de tempo de CloudFront, ALB e Nginx, ocupariam banda e CPU do app e dobrariam o tráfego. A equipe definiu uma cota de 100 MB por usuário. *Decisão:* upload em 3 passos: `POST /api/files/uploads` reserva a cota e devolve um POST pré-assinado (chave exata, `Content-Type` exato, `content-length-range [1, size_bytes]`, 15 min); o navegador envia direto ao S3 com um axios separado, sem cookie e sem CSRF; `POST /api/files/{id}/complete` confere tamanho e magic bytes e segue para o processamento. A cota conta **só os originais** e é reservada com `UPDATE users SET storage_used_bytes = storage_used_bytes + :n WHERE id = :id AND storage_used_bytes + :n <= :quota` (atômico e portátil para SQLite); é ajustada no `complete` e devolvida na exclusão, na falha e nos uploads abandonados (limpeza preguiçosa após 60 min). Em dev, o storage local emula o POST em `/api/files/_local-upload`, com token assinado. *Alternativas:* upload pela API, como o avatar (mais simples, mas com os limites acima); contar versões e miniaturas na cota (o usuário não saberia o tamanho final antes do processamento); checar a cota com `SUM` (corrida entre uploads simultâneos). *Consequências:* CORS no bucket; três chamadas por arquivo; a imagem de perfil continua pela API e fora da cota; o formulário grava em `users/_pending/` e o `complete` copia o objeto para a chave definitiva (seção 8.11).
 
 **ADR-023 — Regras de processamento de vídeo (issue #73)** | 2026-11-25 | Aceita
 *Contexto:* a ERS pede versões 1080p, 720p e 480p, com 1080p como padrão. A equipe queria que o 1080p fosse o próprio original, mas AVI e alguns MOV (HEVC, ProRes) não tocam no navegador, e o original pode ter outra resolução ou ser vertical. *Decisão:* a resolução é medida pelo lado menor (`s`). Original compatível com o navegador (MP4, MOV ou WebM com H.264, VP8, VP9 ou AV1 em `yuv420p` e áudio AAC, MP3, Opus ou Vorbis) e `s` ≤ 1080 vira a versão de topo sem cópia (`is_original`); incompatível é transcodificado para MP4 H.264/AAC na resolução nativa. Versões 1080p/720p/480p só para alvos menores que `s` (sem upscale); abaixo de 480p, uma versão só. Codificação com decodificação única (`split`), `-preset veryfast -crf 23`, `+faststart`. Miniatura do 1º quadro. Limite de 10 min (`VIDEO_TOO_LONG`). Padrão de reprodução: a maior versão ≤ 1080. *Alternativas:* sempre transcodificar as três versões (mais processamento); "1080p é sempre o original" (AVI sem reprodução). *Consequências:* menos CPU nos casos comuns (celular gera MP4 H.264); o seletor de qualidade mostra só as versões que fazem sentido para aquele vídeo.
@@ -2172,13 +2198,13 @@ Nota (sprint 2): encerrado para o código novo pelo ADR-030.
 *Contexto:* com várias instâncias, três problemas aparecem: o `/api/health` consulta o RDS, e um health check do ALB atrelado ao banco faria o ASG encerrar todas as instâncias numa oscilação do RDS; instâncias subindo juntas rodariam `alembic upgrade head` ao mesmo tempo; e o pool padrão do SQLAlchemy (5 + 10 conexões) × instâncias × processos passaria do limite de ~80 conexões do `db.t4g.micro`. *Decisão:* `GET /api/health/live` (sem banco) para o ALB e o ASG; o `/api/health` com banco continua para diagnóstico e smoke test. O `alembic/env.py` pega um `pg_advisory_lock` antes de migrar (ignorado no SQLite); o worker roda com `RUN_MIGRATIONS=0`; migrações no padrão *expand/contract*. Pool `DB_POOL_SIZE=3`, `DB_MAX_OVERFLOW=2`. A `proto1-app` é parada antes da primeira migração da sprint 2 (seção 9.5). *Consequências:* uma instância saudável que perdeu o banco continua no grupo e devolve 503 nas rotas que usam o banco, em vez de ser substituída em loop; migrações seguras durante o instance refresh.
 
 **ADR-028 — Tipos de instância: `t3.small` *unlimited* no app e `c7i-flex.large` nos workers (issues #63, #85 e #86)** | 2026-11-25 | Aceita (complementa o ADR-013)
-*Contexto:* o gatilho de escala é CPU ou RAM acima de 80%. Um T3 em CPU credits `standard` (ADR-013), sem créditos, fica preso à linha de base (10–20%) e nunca chega a 80%: a escala por CPU fica cega. Com 1 GB (`t3.micro`), Docker + Nginx + Uvicorn já ficariam perto de 80% de RAM e disparariam escala sem demanda. A transcodificação precisa de CPU contínua. *Decisão:* app em `t3.small` (2 GB) com CPU credits `unlimited`; workers em `c7i-flex.large` (2 vCPU, 4 GB), que não depende de créditos para sustentar a CPU. Os dois tipos têm a elegibilidade no plano gratuito conferida no report 09; se algum não for permitido, o plano B é `t3.small` também nos workers. IMDSv2 com hop limit 2 continua (ADR-013). *Consequências:* `unlimited` pode gerar cobrança extra de CPU em uso prolongado acima da linha de base (pequena, com o grupo limitado a 3 instâncias e o Budget); workers custam mais por hora, mas ficam em 0 quando não há trabalho.
+*Contexto:* o gatilho de escala é CPU ou RAM acima de 80%. Um T3 em CPU credits `standard` (ADR-013), sem créditos, fica preso à linha de base (10–20%) e nunca chega a 80%: a escala por CPU fica cega. Com 1 GB (`t3.micro`), Docker + Nginx + Uvicorn já ficariam perto de 80% de RAM e disparariam escala sem demanda. A transcodificação precisa de CPU contínua. *Decisão:* app em `t3.small` (2 GB) com CPU credits `unlimited`; workers em `c7i-flex.large` (2 vCPU, 4 GB), que não depende de créditos para sustentar a CPU. Os dois tipos têm a elegibilidade no plano gratuito conferida no report 09; se algum não for permitido, o plano B é `t3.small` também nos workers. IMDSv2 com hop limit 2 continua (ADR-013). *Consequências:* `unlimited` pode gerar cobrança extra de CPU em uso prolongado acima da linha de base (pequena, com o grupo limitado a 3 instâncias e o Budget); workers custam mais por hora, mas ficam em 0 quando não há trabalho. *Nota (revisão final, #90):* o report 09 confirmou os dois tipos no plano gratuito; o plano B não foi usado.
 
 **ADR-029 — RF-2.4 como edição de metadados; arquivo de outro usuário responde 404 (issue #70)** | 2026-11-25 | Aceita
 *Contexto:* o RF-2.4 fala em editar "informações e conteúdo", mas os exemplos são só renomear, atualizar descrição e adicionar tags. O RF-4.1 fala em listar "todos os objetos no sistema", e o RNF de segurança diz que cada usuário só acessa os próprios objetos. *Decisão:* "conteúdo" é interpretado como os dados editáveis do objeto (nome, descrição, tags e gênero); trocar o arquivo em si = excluir e enviar de novo. "Todos os objetos" = todos os objetos **do usuário logado**. Toda consulta filtra por `owner_id`, e um `file_id` de outro usuário responde **404**, igual a um inexistente. *Alternativas:* rota de substituição do conteúdo (reprocessamento, cota e versões antigas a tratar, sem ganho para a ERS); responder 403 (revelaria que o arquivo existe). *Consequências:* RF-2.4 atendido com `PATCH /api/files/{id}`; testes de isolamento entre usuários conferem o 404 (RNF-07).
 
 **ADR-030 — Fim da exceção do ADR-016: services novos recebem `BinaryIO` ou caminho (issues #67 e #69)** | 2026-11-25 | Aceita (encerra, para o código novo, a exceção do ADR-016)
-*Contexto:* o ADR-016 aceitou `fastapi.UploadFile` nos services do avatar. Na sprint 2 o arquivo de mídia não passa mais pela API (ADR-022), e o worker não tem `UploadFile` nenhum. *Decisão:* os services e a interface de storage da sprint 2 recebem `BinaryIO` (avatar) ou caminhos de arquivo local (processamento); `UploadFile` fica restrito ao controller. O avatar passa a usar `upload_fileobj` no storage v2 (#67). *Consequências:* services sem dependência do FastAPI, reutilizados pela API e pelo worker; o `user_service.update_avatar` ainda recebe `UploadFile` até ser ajustado (seção 14).
+*Contexto:* o ADR-016 aceitou `fastapi.UploadFile` nos services do avatar. Na sprint 2 o arquivo de mídia não passa mais pela API (ADR-022), e o worker não tem `UploadFile` nenhum. *Decisão:* os services e a interface de storage da sprint 2 recebem `BinaryIO` (avatar) ou caminhos de arquivo local (processamento); `UploadFile` fica restrito ao controller. O avatar passa a usar `upload_fileobj` no storage v2 (#67). *Consequências:* services sem dependência do FastAPI, reutilizados pela API e pelo worker; o `update_avatar` passou a receber `BinaryIO` no #67; resta o método `upload(key, UploadFile)` da interface de storage, sem uso (seção 14).
 
 **ADR-031 — Branch `dev` para integração e `main` para produção (issue #62)** | 2026-11-25 | Aceita (substitui, para a sprint 2, o GitHub Flow da seção 11)
 *Contexto:* na sprint 2 todo merge na `main` publica imagens no GHCR e pode ir para produção por instance refresh (ADR-025); com 30 issues integrando em paralelo, um merge quebrado afetaria a versão da apresentação. O professor sugeriu uma branch de desenvolvimento. *Decisão:* `dev` vira a branch padrão e recebe os PRs das issues com 1 aprovação; a `main` só recebe PRs `dev → main`, com 2 aprovações, que somadas ao autor formam a maioria da equipe (3 de 5); exigir os 4 travaria a publicação sempre que alguém estivesse indisponível. `dev` é a padrão para que `Closes #n` feche a issue no merge e os PRs já abram contra ela. As imagens são publicadas nos pushes das duas branches, e o ambiente único da AWS pode rodar commits da `dev` até o feature freeze para testes de integração; depois dele, só da `main` (seção 9.4). Um ambiente de homologação separado duplicaria ALB, ASG e CloudFront e não cabe no orçamento. *Consequências:* produção só muda quando alguém roda o deploy; o merge commit `dev → main` preserva a autoria (ADR-003); uma publicação na `main` depende de 2 aprovações além do autor, que já roda os testes e passa pelo CI; depois de implantar um commit da `dev` com migração, a `main` só volta ao ar após receber esse commit. Custo extra desprezível: o GHCR e o Actions são gratuitos para repositório público, e cada deploy só mantém uma instância a mais durante o refresh.
@@ -2193,12 +2219,12 @@ Nota (sprint 2): encerrado para o código novo pelo ADR-030.
 *Contexto:* a issue #74 fixa as propriedades do áudio (duração, bitrate, taxa de amostragem, canais, codec), a reprodução do original e, como desejável, a capa embutida. Ficaram em aberto: o que fazer quando o contêiner não informa duração ou bitrate, se o áudio tem limite de duração como o vídeo, e se uma capa ilegível deve derrubar o processamento. *Decisão:* (1) duração e bitrate vêm do contêiner (`format`) e, na falta, da faixa de áudio; sem duração → `INVALID_MEDIA`, como no vídeo; (2) sem limite de duração para áudio: a cota e o `MAX_UPLOAD_BYTES` (100 MB) já limitam o arquivo, e o ffprobe não decodifica o conteúdo; (3) a capa embutida (faixa `attached_pic`) é extraída com o mesmo comando da miniatura do vídeo, agora em `ffmpeg.extract_frame`; (4) se a extração da capa falhar, o áudio segue `ready` sem miniatura (a capa é opcional e não deve virar `failed`); (5) o original é reproduzido sem conversão, com a limitação do OGG/Vorbis no Safari antigo documentada. *Alternativas:* transcodificar tudo para MP3/AAC (mais CPU e um arquivo a mais por áudio, só para atender o Safari antigo); falhar o áudio inteiro quando a capa é ilegível. *Consequências:* o worker faz uma chamada ao ffprobe por áudio e, só quando há capa, uma ao ffmpeg; os helpers de leitura do JSON do ffprobe ficam em `ffmpeg.py`, compartilhados entre áudio e vídeo.
 
 **ADR-035 — Detalhes do ASG de workers não fixados no ADR-021 (issue #86)** | 2026-12-07 | Aceita (complementa o ADR-021)
-*Contexto:* ao montar o `proto2-asg-worker` ficaram em aberto o `ENVIRONMENT` do worker, a origem da AMI, o tratamento de métrica ausente nos alarmes e a janela das ações agendadas. O `docker-compose.prod.yml` fixa `ENVIRONMENT=prod` na API, e o backend, em `prod`, exige `CSRF_TRUSTED_ORIGINS` com HTTPS, gravado só depois da CloudFront (#84). *Decisão:* (1) o `docker-compose.worker.yml` não fixa `ENVIRONMENT`: no backend ele só decide o nome e o `Secure` do cookie de sessão e as validações de JWT e CSRF, que o worker não usa; assim o worker sobe e escala sem depender da #84; (2) a AMI vem de `resolve:ssm:` no launch template, e cada instância nova usa o Amazon Linux 2023 mais recente; (3) no alarme `high`, métrica ausente não dispara; no `empty`, conta como fila vazia (uma fila sem atividade para de publicar métricas, e não há o que processar); (4) as ações agendadas valem das 08:00 às 22:00 (Brasília) do dia, levando o mínimo a 1 e depois a 0, sem mexer na desejada: no fim, o alarme `empty` desliga o worker só quando a fila estiver vazia, sem interromper job; (5) sem CloudWatch Agent nos workers, porque a escala é pela fila; (6) o user data faz checkout do SHA de `IMAGE_TAG`, então esse SHA precisa conter o `docker-compose.worker.yml` e ter imagens no GHCR. *Alternativas:* fixar `prod` e gravar `CSRF_TRUSTED_ORIGINS` provisório (parâmetro da #84 com valor falso); AMI fixa no template (exigiria versão nova a cada atualização); janela de 24 h (mais ~14 h de instância por dia de uso). *Consequências:* o worker em produção roda com o `ENVIRONMENT` padrão (`dev`), sem efeito no processamento; os segredos de produção continuam vindo de `/proto2/prod/`; antes do merge da #86, o `IMAGE_TAG` precisa apontar para um commit da branch com imagens publicadas por `workflow_dispatch` (report 17, seção 2).
+*Contexto:* ao montar o `proto2-asg-worker` ficaram em aberto o `ENVIRONMENT` do worker, a origem da AMI, o tratamento de métrica ausente nos alarmes e a janela das ações agendadas. O `docker-compose.prod.yml` (até a #87) fixava `ENVIRONMENT=prod` na API, e o backend, em `prod`, exige `CSRF_TRUSTED_ORIGINS` com HTTPS, gravado só depois da CloudFront (#84). *Decisão:* (1) o `docker-compose.worker.yml` não fixa `ENVIRONMENT`: no backend ele só decide o nome e o `Secure` do cookie de sessão e as validações de JWT e CSRF, que o worker não usa; assim o worker sobe e escala sem depender da #84; (2) a AMI vem de `resolve:ssm:` no launch template, e cada instância nova usa o Amazon Linux 2023 mais recente; (3) no alarme `high`, métrica ausente não dispara; no `empty`, conta como fila vazia (uma fila sem atividade para de publicar métricas, e não há o que processar); (4) as ações agendadas valem das 08:00 às 22:00 (Brasília) do dia, levando o mínimo a 1 e depois a 0, sem mexer na desejada: no fim, o alarme `empty` desliga o worker só quando a fila estiver vazia, sem interromper job; (5) sem CloudWatch Agent nos workers, porque a escala é pela fila; (6) o user data faz checkout do SHA de `IMAGE_TAG`, então esse SHA precisa conter o `docker-compose.worker.yml` e ter imagens no GHCR. *Alternativas:* fixar `prod` e gravar `CSRF_TRUSTED_ORIGINS` provisório (parâmetro da #84 com valor falso); AMI fixa no template (exigiria versão nova a cada atualização); janela de 24 h (mais ~14 h de instância por dia de uso). *Consequências:* o worker em produção roda com o `ENVIRONMENT` padrão (`dev`), sem efeito no processamento; os segredos de produção continuam vindo de `/proto2/prod/`; durante a #86, antes do merge, o `IMAGE_TAG` precisou apontar para um commit da branch com imagens publicadas por `workflow_dispatch` (report 17, seção 2).
 
 **ADR-036 — Detalhes do ASG do app não fixados nos ADR-025, ADR-028 e ADR-032 (issue #85)** | 2026-12-08 | Aceita (complementa o ADR-028 e o ADR-032)
-*Contexto:* ao montar o `proto2-asg-app` ficaram em aberto a frequência da métrica de CPU, a ordem do user data, o que fazer se o CloudWatch Agent falhar, onde ver o log de uma instância que o ASG já substituiu, o health check dos containers e os horários da escala agendada. *Decisão:* (1) **monitoramento detalhado** no launch template: no básico a CPU chega ao CloudWatch a cada 5 min, e o RNF-05 pede o gatilho em 3 min; (2) o user data lê o `IMAGE_TAG` direto da Parameter Store e faz o checkout **antes** de usar qualquer arquivo do repositório, para o compose, o `load-env.sh` e a configuração do agente serem os da mesma versão das imagens; (3) a falha do CloudWatch Agent **não impede** o site de subir (só a escala por memória fica sem dados; a por CPU não depende dele); (4) o agente envia o log do user data para `/proto2/app` (`user-data/<instância>`), porque uma instância que não fica saudável é encerrada pelo ASG junto com o log local; (5) o health check dos containers usa `/api/health/live`, como o ALB (ADR-027), e não o `/api/health` com banco do `docker-compose.prod.yml`; (6) a métrica de memória sai com as dimensões `AutoScalingGroupName` e `InstanceId` e agregação pelo grupo; (7) escala agendada às 00:00 (0 instâncias) e às 07:00 (1), horário de Brasília, com `NIGHTLY_SCHEDULE=0` para não criá-la; (8) o `16_asg_app.sh` confere no GHCR e no GitHub o SHA de `IMAGE_TAG` antes de criar recursos e espera a primeira instância ficar saudável. *Alternativas:* monitoramento básico (gratuito, mas o gatilho de CPU levaria mais de 5 min); rodar o `load-env.sh` da branch padrão antes do checkout (versões diferentes do script e das imagens); tratar a falha do agente como erro fatal (derrubaria o site por causa de uma métrica); uma política única com métrica combinada (a ERS pede "CPU ou RAM"). *Consequências:* ~US$ 2,10 por instância-mês de monitoramento detalhado, proporcional às horas ligadas; um SHA errado em `IMAGE_TAG` é recusado pelo script em vez de gerar um grupo que cria e encerra instâncias em laço; de madrugada o endereço público responde 503 até a ação da manhã ou até alguém religar o grupo à mão.
+*Contexto:* ao montar o `proto2-asg-app` ficaram em aberto a frequência da métrica de CPU, a ordem do user data, o que fazer se o CloudWatch Agent falhar, onde ver o log de uma instância que o ASG já substituiu, o health check dos containers e os horários da escala agendada. *Decisão:* (1) **monitoramento detalhado** no launch template: no básico a CPU chega ao CloudWatch a cada 5 min, e o RNF-05 pede o gatilho em 3 min; (2) o user data lê o `IMAGE_TAG` direto da Parameter Store e faz o checkout **antes** de usar qualquer arquivo do repositório, para o compose, o `load-env.sh` e a configuração do agente serem os da mesma versão das imagens; (3) a falha do CloudWatch Agent **não impede** o site de subir (só a escala por memória fica sem dados; a por CPU não depende dele); (4) o agente envia o log do user data para `/proto2/app` (`user-data/<instância>`), porque uma instância que não fica saudável é encerrada pelo ASG junto com o log local; (5) o health check dos containers usa `/api/health/live`, como o ALB (ADR-027), e não o `/api/health` com banco do `docker-compose.prod.yml` (removido na #87); (6) a métrica de memória sai com as dimensões `AutoScalingGroupName` e `InstanceId` e agregação pelo grupo; (7) escala agendada às 00:00 (0 instâncias) e às 07:00 (1), horário de Brasília, com `NIGHTLY_SCHEDULE=0` para não criá-la (em produção a ação da noite foi criada para as 02:00, com `STOP_HOUR=2`; seção 8.17); (8) o `16_asg_app.sh` confere no GHCR e no GitHub o SHA de `IMAGE_TAG` antes de criar recursos e espera a primeira instância ficar saudável. *Alternativas:* monitoramento básico (gratuito, mas o gatilho de CPU levaria mais de 5 min); rodar o `load-env.sh` da branch padrão antes do checkout (versões diferentes do script e das imagens); tratar a falha do agente como erro fatal (derrubaria o site por causa de uma métrica); uma política única com métrica combinada (a ERS pede "CPU ou RAM"). *Consequências:* ~US$ 2,10 por instância-mês de monitoramento detalhado, proporcional às horas ligadas; um SHA errado em `IMAGE_TAG` é recusado pelo script em vez de gerar um grupo que cria e encerra instâncias em laço; de madrugada o endereço público responde 503 até a ação da manhã ou até alguém religar o grupo à mão.
 
-**ADR-037 — Detalhes do deploy por instance refresh não fixados no ADR-025 (issue #87)** | 2026-12-09 | Aceita (complementa o ADR-025 e o ADR-031)
+**ADR-037 — Detalhes do deploy por instance refresh não fixados no ADR-025 (issue #87)** | 2026-12-08 | Aceita (complementa o ADR-025 e o ADR-031)
 *Contexto:* o ADR-025 definiu o deploy como "gravar o `IMAGE_TAG` e disparar o instance refresh", mas deixou em aberto o que conferir antes, o que fazer com um grupo em 0 instâncias, como provar que o site não saiu do ar e o destino dos arquivos da sprint 1. A regra de migração da seção 9.4 dependia de alguém lembrar dela. *Decisão:* (1) o `18_deploy.sh` não muda nada antes de conferir o formato do SHA, as três imagens no GHCR e os dois arquivos compose no commit; (2) a regra de migração é **verificada pelo script**: a comparação `novo...atual` da API do GitHub lista os commits do SHA em produção que o novo não tem, e um arquivo em `backend/alembic/versions/` entre eles interrompe o deploy (`SKIP_MIGRATION_CHECK=1` só para a API do GitHub fora do ar); (3) refresh com `MinHealthyPercentage=100`, `MaxHealthyPercentage=200` e `SkipMatching=false` (o launch template não muda num deploy, e com `true` nenhuma instância seria trocada); (4) grupo em 0 instâncias não é trocado; (5) o script mede a disponibilidade com um `curl` por segundo em `/api/health` pela CloudFront durante o refresh, gravado em `infra/.state/`; (6) o deploy continua manual, sem credencial da AWS no GitHub; (7) o Nginx fica só HTTP num arquivo, com `X-Forwarded-Proto: https` fixo, e o `docker-compose.prod.yml` e o `deploy.sh` da sprint 1 saem do repositório. *Alternativas:* deploy automático por GitHub Actions com role OIDC (exige role nova no IAM e muda o ADR-031 na véspera da apresentação; fica como evolução, seção 14); conferir migrações com o `git` do CloudShell (depende de o clone estar atualizado e de o SHA atual existir nele); manter os arquivos da sprint 1 (configuração quebrada no repositório, que ninguém pode mais usar). *Consequências:* um SHA sem imagens, sem os composes ou atrás de uma migração é recusado antes de qualquer mudança; a evidência de "deploy sem indisponibilidade" sai do próprio script; o deploy depende da API pública do GitHub (60 consultas por hora sem login), com a opção de pular a comparação.
 
 **ADR-038 — Sessões do banco limitadas no event loop e health check fora do threadpool (issue #129)** | 2026-12-09 | Aceita (complementa o ADR-027)

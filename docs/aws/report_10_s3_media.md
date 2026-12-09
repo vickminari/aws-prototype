@@ -76,8 +76,9 @@ privacidade, aplica CORS e lifecycle, verifica que o versionamento não está
 habilitado e copia `avatars/` com `aws s3 sync`. Ele não remove objetos do bucket
 antigo nem altera o banco.
 
-Depois que a distribuição da CloudFront existir (#84), incluir sua origem no
-CORS executando novamente o script com o domínio da distribuição:
+Depois que a distribuição da CloudFront existir (#84), trocar a origem do CORS
+pela da distribuição executando novamente o script com o domínio dela (desde a
+#90, com `CLOUDFRONT_ORIGIN` o CORS fica só com a CloudFront):
 
 ```bash
 export CLOUDFRONT_ORIGIN=https://<distribuicao>.cloudfront.net
@@ -184,9 +185,47 @@ limite. As capturas comprovam a execução do script e as configurações mostra
 mas não essas duas verificações. Não incluir URLs pré-assinadas válidas, campos
 do formulário, access keys ou segredos.
 
+### CORS só com a CloudFront (2026-12-09, #90)
+
+Na revisão final (#90), o `http://localhost:5173` saiu do CORS de produção: o
+ambiente local usa o storage local (`STORAGE_BACKEND=local`), e o upload ao bucket
+só sai do domínio da CloudFront. O `10_s3_media.sh` passou a gravar só a origem de
+`CLOUDFRONT_ORIGIN` quando ela é informada (sem ela, continua o `localhost`, para o
+bucket criado antes da #84). Executado por José Victor com `OWNER=Pedro`, para manter
+a tag `Owner`:
+
+```bash
+OWNER=Pedro SUFIXO=grupob31641132 CLOUDFRONT_ORIGIN=https://d650hdzjflpz8.cloudfront.net \
+  bash infra/scripts/10_s3_media.sh
+```
+
+Pelo Git Bash no Windows, o script parou no `put-bucket-lifecycle-configuration`,
+porque o `aws.exe` não lê o caminho `/c/...` do arquivo de lifecycle (o mesmo
+problema do report 19, seção 6). O CORS já tinha sido gravado, e o lifecycle
+continuou com as duas regras de antes; no CloudShell o script roda até o fim.
+Verificação:
+
+```text
+$ aws s3api get-bucket-cors --bucket proto2-media-grupob31641132 \
+    --query 'CORSRules[0].AllowedOrigins' --output text
+https://d650hdzjflpz8.cloudfront.net
+
+$ aws s3api get-bucket-lifecycle-configuration --bucket proto2-media-grupob31641132 \
+    --query 'Rules[].[ID,Status]' --output text
+abort-incomplete-multipart-uploads  Enabled
+expire-staged-media-uploads         Enabled
+
+# preflight do navegador (OPTIONS com Access-Control-Request-Method: POST)
+Origin https://d650hdzjflpz8.cloudfront.net -> 200, Access-Control-Allow-Origin igual à origem
+Origin http://localhost:5173                -> 403, sem Access-Control-Allow-Origin
+```
+
+Tags (`Project=proto2`, `Owner=Pedro`), Block Public Access e versionamento
+desligado continuam iguais.
+
 ## 7. Referências
 
-- [Arquitetura — seção 8.11](../ARQUITETURA.md#811-bucket-de-midia-proto2-media-sufixo-planejado-79)
+- [Arquitetura — seção 8.11](../ARQUITETURA.md#811-bucket-de-mídia-proto2-media-grupob31641132-79)
 - [Amazon S3 CORS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/ManageCorsUsing.html)
 - [Amazon S3 Block Public Access](https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html)
 - [S3 Object Ownership](https://docs.aws.amazon.com/AmazonS3/latest/userguide/about-object-ownership.html)

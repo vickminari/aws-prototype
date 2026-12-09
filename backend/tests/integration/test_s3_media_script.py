@@ -199,7 +199,8 @@ def test_s3_media_script_provisions_private_bucket_and_browser_cors(run_s3_media
     assert any(c[:2] == ("s3api", "get-bucket-lifecycle-configuration") for c in commands)
 
 
-def test_s3_media_script_adds_cloudfront_origin_when_provided(run_s3_media_script):
+def test_s3_media_script_uses_only_cloudfront_origin_when_provided(run_s3_media_script):
+    # Em produção só a CloudFront envia ao bucket; o dev usa o storage local (ARQ §12)
     run, log_path = run_s3_media_script
     result = run(cloudfront_origin="https://d1234567890abc.cloudfront.net")
     assert result.returncode == 0, result.stderr
@@ -209,7 +210,6 @@ def test_s3_media_script_adds_cloudfront_origin_when_provided(run_s3_media_scrip
     cors = next(c for c in commands if c[:2] == ("s3api", "put-bucket-cors"))
     cors_config = json.loads(_option_payload(cors, "--cors-configuration", payloads))
     assert cors_config["CORSRules"][0]["AllowedOrigins"] == [
-        "http://localhost:5173",
         "https://d1234567890abc.cloudfront.net",
     ]
 
