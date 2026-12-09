@@ -79,15 +79,17 @@ aws s3api put-bucket-tagging \
   --bucket "${BUCKET}" \
   --tagging "TagSet=[{Key=Project,Value=proto2},{Key=Owner,Value=${OWNER}}]"
 
-CLOUDFRONT_ORIGIN_JSON=""
+# Antes da CloudFront (#84) o CORS aceita só o frontend local. Com a CloudFront, só ela:
+# em produção nenhuma outra origem envia ao bucket, e o dev usa o storage local (ARQ §12).
+ALLOWED_ORIGIN="http://localhost:5173"
 if [ -n "${CLOUDFRONT_ORIGIN}" ]; then
-  CLOUDFRONT_ORIGIN_JSON=", \"${CLOUDFRONT_ORIGIN}\""
+  ALLOWED_ORIGIN="${CLOUDFRONT_ORIGIN}"
 fi
 cat > "${CORS_CONFIG}" <<EOF
 {
   "CORSRules": [
     {
-      "AllowedOrigins": ["http://localhost:5173"${CLOUDFRONT_ORIGIN_JSON}],
+      "AllowedOrigins": ["${ALLOWED_ORIGIN}"],
       "AllowedMethods": ["POST", "GET", "HEAD"],
       "AllowedHeaders": ["*"],
       "ExposeHeaders": ["ETag"],
