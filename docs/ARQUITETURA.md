@@ -157,27 +157,27 @@ Nenhum plano B foi acionado: o RDS (report 04) e o S3 com a role da EC2 (reports
 
 ## 2. Visão geral da arquitetura
 
-### 2.1 Diagrama da infraestrutura (sprint 2, alvo)
+### 2.1 Diagrama da infraestrutura (sprint 2, em produção)
 
-Recursos da sprint 2 em construção (reports 09 a 18); o que foi reaproveitado da sprint 1 mantém o nome `proto1-*`. Endereço público: **`https://<dist>.cloudfront.net`**, definido quando a distribuição for criada (#84).
+Recursos da sprint 2 criados nos reports 09 a 18; o que foi reaproveitado da sprint 1 mantém o nome `proto1-*`. Endereço público: **`https://d650hdzjflpz8.cloudfront.net`** (`proto2-cdn`, `E1E4PFN2G17WF5`).
 
 ```mermaid
 flowchart LR
-    U["Usuário / Navegador"] -- "HTTPS :443" --> CF["CloudFront proto2-cdn<br/>domínio *.cloudfront.net<br/>certificado padrão"]
+    U["Usuário / Navegador"] -- "HTTPS :443" --> CF["CloudFront proto2-cdn (E1E4PFN2G17WF5)<br/>d650hdzjflpz8.cloudfront.net<br/>certificado padrão"]
     DEV["Equipe<br/>console AWS / CloudShell"] -. "Session Manager<br/>(sem porta 22)" .-> APPS
     GHA["GitHub Actions"] -- "push por SHA" --> GHCR[("GHCR<br/>imagens api, worker e web")]
 
     subgraph AWS["AWS — us-east-2 — projeto proto-tes"]
       subgraph VPC["VPC proto1-vpc 10.0.0.0/16 (sem NAT)"]
         IGW["Internet Gateway<br/>proto1-igw"]
-        ALB["ALB proto2-alb<br/>public-a + public-b<br/>proto2-sg-alb: 80 só da CloudFront"]
+        ALB["ALB proto2-alb<br/>proto2-alb-516917016.us-east-2.elb.amazonaws.com<br/>public-a + public-b<br/>proto2-sg-alb: 80 só da CloudFront"]
 
-        subgraph APPS["ASG proto2-asg-app (1 a 3) — subnets públicas A/B — proto2-sg-app"]
-          APP1["EC2 t3.small<br/>web: Nginx (SPA + proxy /api)<br/>api: FastAPI"]
-          APP2["EC2 extra<br/>criada se CPU ou RAM > 80%"]
+        subgraph APPS["ASG proto2-asg-app (1 a 3, lt-0c7fe1b73c6f2c303) — subnets públicas A/B — proto2-sg-app"]
+          APP1["EC2 t3.small unlimited<br/>web: Nginx (SPA + proxy /api)<br/>api: FastAPI"]
+          APP2["EC2 extra<br/>criada pelo target tracking (CPU ou RAM em 80%)"]
         end
 
-        subgraph WORKERS["ASG proto2-asg-worker (0 a 3) — subnets públicas A/B — proto2-sg-worker (sem inbound)"]
+        subgraph WORKERS["ASG proto2-asg-worker (0 a 3, lt-0855f22bc0248e9c1) — subnets públicas A/B — proto2-sg-worker (sem inbound)"]
           W1["EC2 c7i-flex.large<br/>worker: ffmpeg e ffprobe"]
         end
 
@@ -188,7 +188,7 @@ flowchart LR
         S3EP["VPC Endpoint Gateway<br/>proto1-s3-endpoint"]
       end
 
-      S3[("S3 proto2-media-SUFIXO<br/>users/uid/images, audios, videos, profile")]
+      S3[("S3 proto2-media-grupob31641132<br/>users/uid/images, audios, videos, profile")]
       SQS[["SQS proto2-media-jobs<br/>+ proto2-media-jobs-dlq"]]
       SSM["SSM Parameter Store<br/>/proto2/prod/*"]
       CW["CloudWatch<br/>métricas, alarmes e Logs"]
@@ -360,7 +360,7 @@ sequenceDiagram
     Note over Q,DLQ: Erro transitório: a mensagem não é apagada e volta após o visibility timeout.<br/>No 3º recebimento com falha o objeto fica failed (PROCESSING_ERROR) e a mensagem vai para a DLQ.
 ```
 
-### 2.6 Fluxo do deploy (planejado, #65, #87)
+### 2.6 Fluxo do deploy (#65, #87)
 
 Imagens imutáveis no GHCR, com tag = SHA do commit; o Auto Scaling troca as instâncias (ADR-025). Detalhes na seção 9.4.
 
@@ -375,14 +375,16 @@ sequenceDiagram
     participant E as EC2 nova
 
     D->>G: merge do PR dev → main
-    G->>G: CI verde (ruff, pytest, vitest, build)
-    G->>G: smoke test das 3 imagens (#107)
+    G->>G: images.yml: smoke test das 3 imagens (#107); o ci.yml roda em paralelo e precisa estar verde
     G->>R: push aws-prototype-api, -worker e -web com tag SHA
     D->>C: IMAGE_TAG=<sha> bash infra/scripts/18_deploy.sh
+    C->>R: confere as imagens api, web e worker com a tag SHA
+    C->>G: compara SHA novo × atual (migrações em backend/alembic/versions/)
     C->>P: put-parameter /proto2/prod/IMAGE_TAG
-    C->>A: start-instance-refresh (MinHealthy 100%, MaxHealthy 200%)
+    C->>A: start-instance-refresh (MinHealthy 100%, MaxHealthy 200%, SkipMatching false), só nos grupos com instâncias
+    C->>C: curl por segundo em /api/health pela CloudFront até o refresh terminar
     A->>E: lança instância pelo launch template
-    E->>P: load-env.sh (/proto2/prod/) → .env
+    E->>P: lê IMAGE_TAG, checkout do SHA e load-env.sh (/proto2/prod/) → .env
     E->>R: docker compose pull (tag SHA)
     E->>E: api: alembic upgrade head (com advisory lock)
     E-->>A: saudável no target group (/api/health/live)
@@ -1241,7 +1243,7 @@ As subseções 8.2 a 8.10 descrevem a infraestrutura da sprint 1 (com notas do q
 
 | Situação | Recursos |
 |---|---|
-| **Novos** | `proto2-budget`; bucket `proto2-media-<sufixo>`; filas `proto2-media-jobs` e `proto2-media-jobs-dlq`; roles `proto2-app-role` e `proto2-worker-role`; parâmetros `/proto2/prod/*` e `/proto2/infra/ORIGIN_VERIFY_SECRET`; SGs `proto2-sg-alb`, `proto2-sg-app` e `proto2-sg-worker`; `proto2-alb` e `proto2-tg-app`; distribuição `proto2-cdn`; launch templates `proto2-lt-app` e `proto2-lt-worker`; ASGs `proto2-asg-app` e `proto2-asg-worker`; alarmes `proto2-worker-backlog-high` e `proto2-worker-backlog-empty`; log groups `/proto2/app` e `/proto2/worker` |
+| **Novos** | `proto2-budget`; bucket `proto2-media-<sufixo>`; filas `proto2-media-jobs` e `proto2-media-jobs-dlq`; roles `proto2-app-role` e `proto2-worker-role` (policies inline `proto2-app-policy` e `proto2-worker-policy`); parâmetros `/proto2/prod/*` e `/proto2/infra/ORIGIN_VERIFY_SECRET`; SGs `proto2-sg-alb`, `proto2-sg-app` e `proto2-sg-worker`; `proto2-alb` e `proto2-tg-app`; distribuições `proto2-cdn` e `proto2-cdn-poc`; launch templates `proto2-lt-app` e `proto2-lt-worker`; ASGs `proto2-asg-app` e `proto2-asg-worker`; alarmes `proto2-worker-backlog-high` e `proto2-worker-backlog-empty`; log groups `/proto2/app` e `/proto2/worker` |
 | **Modificados** | `proto1-sg-db` (5432 a partir de `proto2-sg-app` e `proto2-sg-worker`); `/proto1/prod/CSRF_TRUSTED_ORIGINS` (só durante o PoC da CloudFront, #84) |
 | **Intocados** | `proto1-vpc`, as quatro subnets, `proto1-igw`, as route tables, `proto1-s3-endpoint`, `proto1-db` e `proto1-db-subnets`, bucket `proto1-avatars-grupob31641132` (só lido para copiar os avatares), `/proto1/rds/MASTER_PASSWORD` |
 | **Aposentados no cutover (#87)** | `proto1-app` (parada; encerrada no teardown, #26), `proto1-eip` (liberado), regra do `proto1-sg-web` no `proto1-sg-db` (removida). `proto1-sg-web`, `proto1-ec2-role` e `/proto1/prod/*` ficam até o teardown |
@@ -1429,7 +1431,7 @@ Criados por Pedro Emanuel na #21 ([report 05](aws/report_05_ssm_parameters.md)),
 - Tag `Owner` em cada recurso indica o responsável; `Project`/`PreviousProject` indicam a sprint (seção 8.1).
 - Cada report é commitado por quem fez o trabalho → o GitHub registra a autoria.
 
-### 8.11 Bucket de mídia `proto2-media-<sufixo>` (planejado, #79)
+### 8.11 Bucket de mídia `proto2-media-grupob31641132` (#79)
 
 [Report 10](aws/report_10_s3_media.md), script `infra/scripts/10_s3_media.sh`, responsável Pedro Emanuel.
 
@@ -1448,7 +1450,7 @@ Criados por Pedro Emanuel na #21 ([report 05](aws/report_05_ssm_parameters.md)),
 ```json
 [
   {
-    "AllowedOrigins": ["https://<dist>.cloudfront.net", "http://localhost:5173"],
+    "AllowedOrigins": ["http://localhost:5173", "https://d650hdzjflpz8.cloudfront.net"],
     "AllowedMethods": ["POST", "GET", "HEAD"],
     "AllowedHeaders": ["*"],
     "ExposeHeaders": ["ETag"],
@@ -1457,9 +1459,9 @@ Criados por Pedro Emanuel na #21 ([report 05](aws/report_05_ssm_parameters.md)),
 ]
 ```
 
-A origem da CloudFront só existe depois da #84; o CORS é criado com `localhost` e atualizado em seguida (registrado no report 10). Cópia dos avatares: `aws s3 sync s3://proto1-avatars-grupob31641132/avatars/ s3://proto2-media-grupob31641132/avatars/`.
+A origem da CloudFront só existiu depois da #84; o CORS foi criado com `localhost` (report 10) e atualizado com `https://d650hdzjflpz8.cloudfront.net` (report 15). Cópia dos avatares: `aws s3 sync s3://proto1-avatars-grupob31641132/avatars/ s3://proto2-media-grupob31641132/avatars/`.
 
-Aplique as regras de lifecycle no provisionamento da #79, antes de servir o upload direto. O formulário escreve em `users/_pending/`, e o `complete` copia e valida o objeto na chave definitiva. Se um POST em andamento terminar depois de o usuário confirmar a exclusão, a gravação fica restrita ao prefixo temporário e expira pelo lifecycle. Em ambientes que já emitiram formulários para a chave definitiva, drene esses uploads antes da troca de versão.
+As regras de lifecycle (`abort-incomplete-multipart-uploads` e `expire-staged-media-uploads`) foram aplicadas no provisionamento da #79, antes de servir o upload direto. O formulário escreve em `users/_pending/`, e o `complete` copia e valida o objeto na chave definitiva. Se um POST em andamento terminar depois de o usuário confirmar a exclusão, a gravação fica restrita ao prefixo temporário e expira pelo lifecycle. Em ambientes que já emitiram formulários para a chave definitiva, drene esses uploads antes da troca de versão.
 
 ### 8.12 Fila SQS (#80)
 
@@ -1482,38 +1484,38 @@ Mensagens na DLQ indicam jobs que falharam três vezes; ficam para análise e n�
 
 [Report 12](aws/report_12_iam_ssm.md), script `infra/scripts/12_iam_ssm.sh`, responsável Pedro Emanuel. As duas roles usam a mesma trust policy da sprint 1 (`ec2.amazonaws.com`) e as policies gerenciadas `AmazonSSMManagedInstanceCore` (Session Manager) e `CloudWatchAgentServerPolicy` (métricas do CloudWatch Agent e envio de logs). Cada uma tem um instance profile de mesmo nome.
 
-**`proto2-app-role`** — policy inline em `infra/policies/app-role-policy.json`:
+**`proto2-app-role`** — policy inline `proto2-app-policy` ([`infra/policies/app-role-policy.json`](../infra/policies/app-role-policy.json)):
 
 ```json
 {
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "GerenciarMidiaDoUsuario",
+      "Sid": "ManageUserMedia",
       "Effect": "Allow",
       "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
       "Resource": "arn:aws:s3:::proto2-media-SUFIXO/users/*"
     },
     {
-      "Sid": "LerAvatares",
+      "Sid": "ReadAvatars",
       "Effect": "Allow",
       "Action": "s3:GetObject",
       "Resource": "arn:aws:s3:::proto2-media-SUFIXO/avatars/*"
     },
     {
-      "Sid": "HeadDistingueObjetoInexistente",
+      "Sid": "ListMediaBucket",
       "Effect": "Allow",
       "Action": "s3:ListBucket",
       "Resource": "arn:aws:s3:::proto2-media-SUFIXO"
     },
     {
-      "Sid": "PublicarJobs",
+      "Sid": "PublishJobs",
       "Effect": "Allow",
       "Action": "sqs:SendMessage",
       "Resource": "arn:aws:sqs:REGION:ACCOUNT_ID:proto2-media-jobs"
     },
     {
-      "Sid": "LerSegredosDaAplicacao",
+      "Sid": "ReadAppParameters",
       "Effect": "Allow",
       "Action": ["ssm:GetParametersByPath", "ssm:GetParameter"],
       "Resource": "arn:aws:ssm:REGION:ACCOUNT_ID:parameter/proto2/prod*"
@@ -1522,26 +1524,26 @@ Mensagens na DLQ indicam jobs que falharam três vezes; ficam para análise e n�
 }
 ```
 
-**`proto2-worker-role`** — policy inline em `infra/policies/worker-role-policy.json`:
+**`proto2-worker-role`** — policy inline `proto2-worker-policy` ([`infra/policies/worker-role-policy.json`](../infra/policies/worker-role-policy.json)):
 
 ```json
 {
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "GerenciarMidiaDoUsuario",
+      "Sid": "ManageUserMedia",
       "Effect": "Allow",
       "Action": ["s3:GetObject", "s3:PutObject"],
       "Resource": "arn:aws:s3:::proto2-media-SUFIXO/users/*"
     },
     {
-      "Sid": "HeadDistingueObjetoInexistente",
+      "Sid": "ListMediaBucket",
       "Effect": "Allow",
       "Action": "s3:ListBucket",
       "Resource": "arn:aws:s3:::proto2-media-SUFIXO"
     },
     {
-      "Sid": "ConsumirJobs",
+      "Sid": "ConsumeJobs",
       "Effect": "Allow",
       "Action": [
         "sqs:ReceiveMessage",
@@ -1552,7 +1554,7 @@ Mensagens na DLQ indicam jobs que falharam três vezes; ficam para análise e n�
       "Resource": "arn:aws:sqs:REGION:ACCOUNT_ID:proto2-media-jobs"
     },
     {
-      "Sid": "LerSegredosDaAplicacao",
+      "Sid": "ReadAppParameters",
       "Effect": "Allow",
       "Action": ["ssm:GetParametersByPath", "ssm:GetParameter"],
       "Resource": "arn:aws:ssm:REGION:ACCOUNT_ID:parameter/proto2/prod*"
@@ -1566,29 +1568,29 @@ Notas:
 - **Por que `PutObject` no app**, se quem envia o arquivo é o navegador: o POST pré-assinado é assinado com as credenciais temporárias da role, e o S3 confere a permissão de quem assinou.
 - **Por que `s3:ListBucket`:** sem ela, o `HEAD` de uma chave inexistente devolve 403 em vez de 404, e o `complete` não conseguiria distinguir "upload não feito" (`UPLOAD_MISSING`) de erro de permissão. A permissão só lista chaves do próprio bucket.
 - `parameter/proto2/prod*` cobre o caminho e os parâmetros abaixo dele, mas **não** `/proto2/infra/`: o segredo do header de origem não chega às instâncias.
-- `SUFIXO`, `REGION` e `ACCOUNT_ID` são substituídos pelo script (`grupob31641132`, `us-east-2`).
+- `SUFIXO`, `REGION` e `ACCOUNT_ID` são substituídos pelo script (`grupob31641132`, `us-east-2`, `490711050705`).
 
 ### 8.14 Segredos e configuração da sprint 2 — `/proto2/`
 
-Todos `SecureString` (mesmo motivo do ADR-014). O `infra/ec2/load-env.sh` usa `PARAM_PATH` (padrão `/proto2/prod/`) e grava `.env` na raiz do repositório em que está instalado. Para manter a proto1 durante a transição, o deploy informa explicitamente `PARAM_PATH=/proto1/prod/`.
+Todos `SecureString` (mesmo motivo do ADR-014). O `infra/ec2/load-env.sh` usa `PARAM_PATH` (padrão `/proto2/prod/`) e grava `.env` na raiz do repositório em que está instalado. Na sprint 1, o `deploy.sh` (removido na #87) informava `PARAM_PATH=/proto1/prod/`.
 
 | Parâmetro | Origem do valor |
 |---|---|
 | `/proto2/prod/DATABASE_URL`, `/proto2/prod/JWT_SECRET`, `/proto2/prod/CSRF_SECRET` | Copiados de `/proto1/prod/` pelo `12_iam_ssm.sh` com `get-parameter --with-decryption` → `put-parameter`, sem imprimir os valores (os usuários continuam logando com a mesma sessão e o mesmo banco) |
-| `/proto2/prod/CSRF_TRUSTED_ORIGINS` | `https://<dist>.cloudfront.net`, gravado depois da criação da distribuição (#84) |
+| `/proto2/prod/CSRF_TRUSTED_ORIGINS` | `https://d650hdzjflpz8.cloudfront.net`, gravado depois da criação da distribuição (#84) |
 | `/proto2/prod/S3_BUCKET` | `proto2-media-grupob31641132` |
 | `/proto2/prod/STORAGE_BACKEND` | `s3` |
 | `/proto2/prod/AWS_REGION` | `us-east-2` |
 | `/proto2/prod/LOG_LEVEL` | `INFO` |
 | `/proto2/prod/QUEUE_BACKEND` | `sqs` |
-| `/proto2/prod/SQS_QUEUE_URL` | URL da `proto2-media-jobs` (#80) |
+| `/proto2/prod/SQS_QUEUE_URL` | `https://sqs.us-east-2.amazonaws.com/490711050705/proto2-media-jobs` (#80) |
 | `/proto2/prod/USER_QUOTA_BYTES` | `104857600` |
-| `/proto2/prod/IMAGE_TAG` | SHA da versão em produção; atualizado pelo `18_deploy.sh` (#87) |
+| `/proto2/prod/IMAGE_TAG` | SHA da versão em produção (`832e7eaa6d13d38a9bbeed16367388b1f8186b30` desde 2026-12-08, report 18); atualizado pelo `18_deploy.sh` (#87) |
 | `/proto2/infra/ORIGIN_VERIFY_SECRET` | `openssl rand -hex 32`. Criado pelo `12_iam_ssm.sh` (#81); o `14_alb.sh` (#83) o cria se ainda não existir. Lido só pelos scripts do ALB e da CloudFront, nunca pelas instâncias |
 
 ### 8.15 Application Load Balancer
 
-[Report 14](aws/report_14_alb.md), script `infra/scripts/14_alb.sh`, responsável Thalys Yago.
+[Report 14](aws/report_14_alb.md), script `infra/scripts/14_alb.sh`, responsável Thalys Yago. Criado em 2026-12-07 (#83).
 
 | Item | Valor |
 |---|---|
@@ -1596,7 +1598,7 @@ Todos `SecureString` (mesmo motivo do ADR-014). O `infra/ec2/load-env.sh` usa `P
 | DNS | `proto2-alb-516917016.us-east-2.elb.amazonaws.com` (origem da CloudFront, #84; acesso direto bloqueado pelo SG) |
 | Subnets | `proto1-public-a` (`subnet-020460f423e4aa900`) e `proto1-public-b` (`subnet-030019050f42c15e0`); o ALB exige 2 AZs |
 | SG | `proto2-sg-alb` (`sg-06c2cf301fb1fdb9b`) |
-| Listener | HTTP :80. Regra de prioridade 1: header `X-Origin-Verify` igual ao segredo → *forward* para `proto2-tg-app`. Ação padrão: resposta fixa **403** ("acesso direto não permitido") |
+| Listener | HTTP :80. Regra de prioridade 1: header `X-Origin-Verify` igual ao segredo → *forward* para `proto2-tg-app`. Ação padrão: resposta fixa **403** (`Acesso direto nao permitido`) |
 | Target group | `proto2-tg-app` (`targetgroup/proto2-tg-app/4501e6a66fc351c1`): HTTP :80, tipo `instance`, health check `GET /api/health/live` (intervalo 15 s, 2 sucessos, 3 falhas, código 200), deregistration delay 30 s, sem stickiness |
 | Idle timeout | 60 s (padrão; o upload não passa pelo ALB) |
 
@@ -1608,12 +1610,12 @@ Atrás do ALB, o Nginx das instâncias roda no modo HTTP (sem certificado): no m
 
 [Report 15](aws/report_15_cloudfront.md), script `infra/scripts/15_cloudfront.sh`, responsável Gabriel Lopes. Feito em duas etapas:
 
-1. **PoC na frente da `proto1-app`:** origem `52-15-241-143.sslip.io` (HTTPS, certificado Let's Encrypt), `https://<dist>.cloudfront.net` acrescentada a `/proto1/prod/CSRF_TRUSTED_ORIGINS` e deploy da `proto1-app`. Valida cadastro, login, CSRF e cookie `__Host-` pelo domínio da CloudFront antes de existir ALB.
+1. **PoC na frente da `proto1-app`:** origem `52-15-241-143.sslip.io` (HTTPS, certificado Let's Encrypt), `https://dtc04jzwbvzxu.cloudfront.net` acrescentada a `/proto1/prod/CSRF_TRUSTED_ORIGINS` e deploy da `proto1-app`. Valida cadastro, login, CSRF e cookie `__Host-` pelo domínio da CloudFront antes de existir ALB.
 2. **Versão final na frente do ALB** (depois da #83), criada pelo script a partir de `infra/cloudfront/proto2-cdn.json`.
 
-**PoC concluída em 2026-12-08** (Gabriel Lopes, pelo console; [report 15](aws/report_15_cloudfront.md), seções 4.1 e 7.1): distribuição `proto2-cdn-poc` (`EKBEILLIVPB4U`, `https://dtc04jzwbvzxu.cloudfront.net`), com `Project=proto2`, origem `52-15-241-143.sslip.io` (HTTPS only, TLSv1.2), os comportamentos da tabela abaixo e sem header secreto nem response headers policy (o HSTS ainda vem do Nginx da proto1). O endereço entrou em `/proto1/prod/CSRF_TRUSTED_ORIGINS` (retag `Project=proto2`, `PreviousProject=proto1`) e os containers da `proto1-app` foram recriados sem rebuild (seção 9.2). Cadastro, login, escrita com CSRF e logout funcionaram pelo domínio da CloudFront. A PoC sai do ar com a `proto1-app` no cutover (#87) e é apagada no teardown (#26).
+**PoC concluída em 2026-12-08** (Gabriel Lopes, pelo console; [report 15](aws/report_15_cloudfront.md), seções 4.1 e 7.1): distribuição `proto2-cdn-poc` (`EKBEILLIVPB4U`, `https://dtc04jzwbvzxu.cloudfront.net`), com `Project=proto2`, origem `52-15-241-143.sslip.io` (HTTPS only, TLSv1.2), os comportamentos da tabela abaixo e sem header secreto nem response headers policy (o HSTS ainda vem do Nginx da proto1). O endereço entrou em `/proto1/prod/CSRF_TRUSTED_ORIGINS` (retag `Project=proto2`, `PreviousProject=proto1`) e os containers da `proto1-app` foram recriados sem rebuild (seção 9.2). Cadastro, login, escrita com CSRF e logout funcionaram pelo domínio da CloudFront. Com o cutover (#87) a origem deixou de existir; a distribuição continua habilitada, sem servir a aplicação, até o teardown (#26).
 
-**Versão final criada em 2026-12-08** (Gabriel Lopes, pelo `15_cloudfront.sh` no CloudShell; [report 15](aws/report_15_cloudfront.md), seções 4.2 e 7.2): distribuição `proto2-cdn` (`E1E4PFN2G17WF5`), endereço público **`https://d650hdzjflpz8.cloudfront.net`**, com a configuração da tabela abaixo e tags `Name=proto2-cdn`, `Project=proto2`, `Owner=Gabriel`. O endereço está em `/proto2/prod/CSRF_TRUSTED_ORIGINS` (seção 8.14) e no CORS do `proto2-media-<sufixo>` (seção 8.11). Verificado até o ALB: `/api/health/live` responde 503 do próprio ALB (header aceito, `proto2-tg-app` vazio até a #85) com HSTS de 1 ano; o ALB direto não responde fora da CloudFront. O login pelo navegador é verificado no deploy (#87).
+**Versão final criada em 2026-12-08** (Gabriel Lopes, pelo `15_cloudfront.sh` no CloudShell; [report 15](aws/report_15_cloudfront.md), seções 4.2 e 7.2): distribuição `proto2-cdn` (`E1E4PFN2G17WF5`), endereço público **`https://d650hdzjflpz8.cloudfront.net`**, com a configuração da tabela abaixo e tags `Name=proto2-cdn`, `Project=proto2`, `Owner=Gabriel`. O endereço está em `/proto2/prod/CSRF_TRUSTED_ORIGINS` (seção 8.14) e no CORS do `proto2-media-<sufixo>` (seção 8.11). Verificado até o ALB: `/api/health/live` respondeu 503 do próprio ALB (header aceito, `proto2-tg-app` ainda vazio) com HSTS de 1 ano; o ALB direto não responde fora da CloudFront. Com o ASG do app (#85) a aplicação passou a abrir por esse endereço (report 16, seção 7.2) e, depois do deploy da `main`, `/api/health` → `{"status":"ok","db":"ok"}` (report 18, seção 7.3).
 
 | Item | Valor |
 |---|---|
@@ -1628,11 +1630,11 @@ Atrás do ALB, o Nginx das instâncias roda no modo HTTP (sem certificado): no m
 | Price class | `PriceClass_100` (América do Norte e Europa; mais barata) |
 | Origin response timeout | 30 s (padrão; o upload não passa pela CloudFront) |
 
-**Por que `AllViewerExceptHostHeader`:** no PoC a origem é HTTPS, e encaminhar o `Host` da CloudFront faria a CloudFront validar o certificado da origem contra `<dist>.cloudfront.net`, o que falha. A API não usa o `Host` (o CSRF compara só o `Origin`), então a mesma política serve às duas etapas.
+**Por que `AllViewerExceptHostHeader`:** no PoC a origem é HTTPS, e encaminhar o `Host` da CloudFront faria a CloudFront validar o certificado da origem contra `dtc04jzwbvzxu.cloudfront.net`, o que falha. A API não usa o `Host` (o CSRF compara só o `Origin`), então a mesma política serve às duas etapas.
 
 ### 8.17 Auto Scaling do app (#85)
 
-[Report 16](aws/report_16_asg_app.md), script `infra/scripts/16_asg_app.sh`, responsável Jailson Zarur. **Criado em 2026-12-08** (pelo `16_asg_app.sh` no CloudShell; report 16, seções 4 e 7): launch template `lt-0c7fe1b73c6f2c303` e grupo `proto2-asg-app` com 1 instância, rodando o SHA `d7145386f3b2a20dc390c7de3e1aea1ff70e5487` da `dev`. A primeira instância ficou saudável no `proto2-tg-app` em cerca de 2 min 30 s e a aplicação passou a abrir por `https://d650hdzjflpz8.cloudfront.net` (cadastro, login, edição do perfil, upload e logout pelo navegador). No teste com `stress-ng`, o alarme de CPU levou o grupo de 1 a 3 instâncias e, 15 min depois do fim da carga, de volta a 1. O de memória, com o `stress-ng --vm-bytes 1150M`, levou a média a 81% e o grupo de 1 a 2 instâncias, 4 s depois do alarme, e de volta a 1 cerca de 16 min depois do fim da carga (report 16, seção 7.5; o primeiro teste, com `--vm-bytes 60%`, não ocupava memória suficiente, seção 10).
+[Report 16](aws/report_16_asg_app.md), script `infra/scripts/16_asg_app.sh`, responsável Jailson Zarur. **Criado em 2026-12-08** (pelo `16_asg_app.sh` no CloudShell; report 16, seções 4 e 7): launch template `lt-0c7fe1b73c6f2c303` e grupo `proto2-asg-app` com 1 instância, rodando o SHA `d7145386f3b2a20dc390c7de3e1aea1ff70e5487` da `dev`; desde o deploy da `main` (report 18) roda o `832e7eaa6d13d38a9bbeed16367388b1f8186b30`. A primeira instância ficou saudável no `proto2-tg-app` em cerca de 2 min 30 s e a aplicação passou a abrir por `https://d650hdzjflpz8.cloudfront.net` (cadastro, login, edição do perfil, upload e logout pelo navegador). No teste com `stress-ng`, o alarme de CPU levou o grupo de 1 a 3 instâncias e, 15 min depois do fim da carga, de volta a 1. O de memória, com o `stress-ng --vm-bytes 1150M`, levou a média a 81% e o grupo de 1 a 2 instâncias, 4 s depois do alarme, e de volta a 1 cerca de 16 min depois do fim da carga (report 16, seção 7.5; o primeiro teste, com `--vm-bytes 60%`, não ocupava memória suficiente, seção 10).
 
 **Launch template `proto2-lt-app`:**
 
@@ -1670,7 +1672,7 @@ A primeira instância do grupo aplica as migrações pendentes no RDS; por isso 
 
 [Report 17](aws/report_17_asg_worker.md), script `infra/scripts/17_asg_worker.sh`, responsável José Victor. **Verificado ponta a ponta em 2026-12-08:** com o grupo em 0, um vídeo enviado pela CloudFront ficou `ready` 3 min 34 s depois do envio (worker com a mensagem em 3 min 27 s, RNF-06), e o grupo voltou a 0 ~12 min depois; com o worker já ligado, um vídeo de 1 min em 1080p ficou `ready` com as três versões 1 min 3 s depois do fim do upload (RNF-04); a falha transitória com três recebimentos e a ida para a DLQ foram verificadas em 2026-12-07 (report 17, seção 7).
 
-**Launch template `proto2-lt-worker`:** AMI do Amazon Linux 2023 resolvida pelo próprio template (`resolve:ssm:` do parâmetro público, sempre a mais recente), tipo **`c7i-flex.large`** (2 vCPU, 4 GB, sem crédito de CPU limitando a transcodificação, ADR-028), SG `proto2-sg-worker`, instance profile `proto2-worker-role`, IMDSv2 com hop limit 2, gp3 de 20 GB criptografado, sem key pair e user data `infra/ec2/user-data-worker.sh`: Docker + Compose, clone em `/opt/proto2`, `load-env.sh` (`/proto2/prod/`), checkout do SHA de `IMAGE_TAG` e `docker compose -f docker-compose.worker.yml pull` e `up -d` (`RUN_MIGRATIONS=0`, seção 9.1). Sem CloudWatch Agent: a escala é pela fila, não pela RAM.
+**Launch template `proto2-lt-worker`** (`lt-0855f22bc0248e9c1`): AMI do Amazon Linux 2023 resolvida pelo próprio template (`resolve:ssm:` do parâmetro público, sempre a mais recente), tipo **`c7i-flex.large`** (2 vCPU, 4 GB, sem crédito de CPU limitando a transcodificação, ADR-028), SG `proto2-sg-worker`, instance profile `proto2-worker-role`, IMDSv2 com hop limit 2, gp3 de 20 GB criptografado, sem key pair e user data `infra/ec2/user-data-worker.sh`: Docker + Compose, clone em `/opt/proto2`, `load-env.sh` (`/proto2/prod/`), checkout do SHA de `IMAGE_TAG` e `docker compose -f docker-compose.worker.yml pull` e `up -d` (`RUN_MIGRATIONS=0`, seção 9.1). Sem CloudWatch Agent: a escala é pela fila, não pela RAM.
 
 **Grupo `proto2-asg-worker`:**
 
@@ -1681,7 +1683,7 @@ A primeira instância do grupo aplica as migrações pendentes no RDS; por isso 
 | Health check | tipo EC2 (o worker não recebe tráfego) |
 | Scale-out | alarme `proto2-worker-backlog-high` em `ApproximateNumberOfMessagesVisible` da `proto2-media-jobs` (Maximum, métrica de 1 min, 1 período; sem dado não dispara) → política `proto2-worker-scale-out`, step scaling com capacidade exata: ≥ 1 mensagem → 1 instância; ≥ 4 → 2; ≥ 8 → 3; warm-up de 300 s |
 | Scale-in | alarme `proto2-worker-backlog-empty`: `ApproximateNumberOfMessagesVisible + ApproximateNumberOfMessagesNotVisible = 0` (metric math) por 10 min (sem dado conta como vazia) → política `proto2-worker-scale-in`, capacidade exata 0. Contar as "não visíveis" evita desligar um worker no meio de um job |
-| Ações agendadas | mínimo 1 das 08:00 às 22:00 (Brasília) no dia da apresentação (`proto2-worker-apresentacao-inicio/-fim`, 09/12) e no do teste de carga (`proto2-worker-carga-*`, criadas com `LOAD_TEST_DAY`); evitam a partida a frio de ~3–4 min |
+| Ações agendadas | mínimo 1 das 08:00 às 22:00 (Brasília) no dia da apresentação (`proto2-worker-apresentacao-inicio/-fim`, 09/12, criadas pelo script); a janela do teste de carga (`proto2-worker-carga-*`) é criada com `LOAD_TEST_DAY` ou pelos comandos da seção 8 do report 17 e não existia no fim do report 17; evitam a partida a frio de ~3–4 min |
 | Métricas do grupo | habilitadas (1 min, gratuitas): capacidade desejada e instâncias InService para as evidências |
 
 Por que não escalar pela CPU: um único job de FFmpeg já leva a CPU a 100% e criaria instâncias sem demanda; e, com mínimo 0, não há instância para medir CPU (ADR-021). No scale-in, o `SIGTERM` devolve à fila qualquer job em andamento (seção 5.10). Com capacidade exata, um degrau de descida (ex.: de 3 para 2 instâncias quando as visíveis caem abaixo de 8) pode encerrar um worker ocupado: o job volta à fila e é refeito, o que a idempotência do worker permite.
@@ -1722,7 +1724,7 @@ Uma fila sem atividade por ~6 h deixa de publicar métricas no CloudWatch, e ela
 |---|---|---|
 | `api` | `RUN_MIGRATIONS=0` (sem banco, o Alembic derrubaria o container) | `GET /api/health/live` → 200 `{"status":"ok"}`; qualquer outro status falha na hora |
 | `worker` | fila em memória (padrão) | `Worker pronto` no log, `ffprobe` presente e `docker stop` → código de saída 0 (o SIGTERM é tratado, #72) |
-| `web` | `--add-host api:127.0.0.1` (sem resolver o host do `proxy_pass` o Nginx não inicia) | `GET /` → 200 e `nginx -t` dentro do container, com a configuração que o `40-https.sh` ativou ao iniciar |
+| `web` | `--add-host api:127.0.0.1` (sem resolver o host do `proxy_pass` o Nginx não inicia) | `GET /` → 200 e `nginx -t` dentro do container, com o `default.conf` (só HTTP, #87) |
 
 O **publish** só roda em `push` e `workflow_dispatch`, depois que as três imagens passaram, e reaproveita o cache `gha` do smoke (as camadas não são reconstruídas). Se uma imagem falhar, **nenhuma das três é publicada**, nem com o SHA nem com o nome da branch: todo SHA no GHCR tem as três imagens, que o deploy usa com o mesmo `IMAGE_TAG`. Em `pull_request` roda só o smoke, sem login no GHCR. Para rodar o smoke test localmente: `docker build -t smoke-api --target api backend && bash .github/scripts/smoke-test.sh api smoke-api` (o mesmo para `worker` e `web`, este com `frontend` como contexto).
 
@@ -1747,7 +1749,7 @@ Detalhes no [report 07](aws/report_07_deploy.md) (ADR-015). Na `proto1-app`, pel
 
 ### 9.3 Walking skeleton da sprint 2 (#83–#85)
 
-Assim que existirem o ALB (#83), a CloudFront final (#84) e o ASG do app (#85), um commit da `dev` é servido por CloudFront → ALB → ASG, com as imagens publicadas pela #65. Não pode ser a `main`: até o PR `dev → main`, ela não tem imagens no GHCR (o `images.yml` só existe na `dev`) e o `Dockerfile` dela gera uma API quebrada (seção 9.2). Serve qualquer SHA da `dev` a partir do merge do #105 (`d7b450e`). Isso valida cedo rede, SGs, roles, Parameter Store, GHCR, health check e cookie/CSRF no domínio novo. Daí em diante, o ambiente roda commits da `dev` para testes de integração e, depois do freeze, só da `main` (seção 9.4).
+Assim que existirem o ALB (#83), a CloudFront final (#84) e o ASG do app (#85), um commit da `dev` é servido por CloudFront → ALB → ASG, com as imagens publicadas pela #65. Não pode ser a `main`: até o PR `dev → main`, ela não tem imagens no GHCR (o `images.yml` só existe na `dev`) e o `Dockerfile` dela gerava uma API quebrada (seção 9.1). Serve qualquer SHA da `dev` a partir do merge do #105 (`d7b450e`). A partir do PR #127 (`dev → main`, 2026-12-08) a `main` também tem imagens no GHCR. Isso valida cedo rede, SGs, roles, Parameter Store, GHCR, health check e cookie/CSRF no domínio novo. Daí em diante, o ambiente roda commits da `dev` para testes de integração e, depois do freeze, só da `main` (seção 9.4).
 
 **Feito em 2026-12-08** (report 16): o commit `d7145386` da `dev` é servido por CloudFront → ALB → ASG, com as imagens do GHCR.
 
@@ -1755,15 +1757,15 @@ Assim que existirem o ALB (#83), a CloudFront final (#84) e o ASG do app (#85), 
 
 Detalhes no [report 18](aws/report_18_deploy_proto2.md) (ADR-025).
 
-1. Push na `dev` ou na `main` → CI verde → `images.yml` publica `api`, `worker` e `web` com a tag = SHA.
+1. Push na `dev` ou na `main` → `images.yml` faz o smoke test e publica `api`, `worker` e `web` com a tag = SHA; o `ci.yml` roda em paralelo e precisa estar verde antes do deploy.
 2. No CloudShell: `IMAGE_TAG=<sha> bash infra/scripts/18_deploy.sh`, que:
    1. confere, antes de mudar qualquer coisa, que o SHA tem as imagens `api`, `web` e `worker` no GHCR e os dois arquivos compose, e que o SHA em produção não tem migração que o novo não conhece (comparação pela API do GitHub; ADR-037);
    2. grava `/proto2/prod/IMAGE_TAG` e mostra o comando de rollback com o SHA anterior;
    3. dispara `aws autoscaling start-instance-refresh` em `proto2-asg-app` (`MinHealthyPercentage=100`, `MaxHealthyPercentage=200`, `SkipMatching=false`: sobe a instância nova antes de tirar a antiga) e em `proto2-asg-worker`; um grupo em 0 instâncias não é trocado, porque a próxima já nasce com o SHA novo;
-   4. acompanha o refresh até terminar, com um `curl` por segundo em `/api/health` pela CloudFront, e mostra quantas respostas não foram 200.
-3. Cada instância nova roda o user data: Docker + CloudWatch Agent → `load-env.sh` → checkout do SHA → `docker compose pull` → `up -d`. No app, o Alembic aplica migrações pendentes com advisory lock (ADR-027).
+   4. acompanha o refresh (estado a cada 15 s, até 30 min), com um `curl` por segundo em `/api/health` pela CloudFront gravado em `infra/.state/deploy-<sha7>-disponibilidade.log`, mostra quantas respostas não foram 200 e no fim confere `/api/health` (para se não for 200).
+3. Cada instância nova roda o user data. No app: Docker → checkout do SHA de `IMAGE_TAG` → CloudWatch Agent → `load-env.sh` → `docker compose pull` → `up -d --wait`; no worker: Docker → `load-env.sh` → checkout → `pull` → `up -d`. No app, o Alembic aplica migrações pendentes com advisory lock (ADR-027).
 4. O ASG só encerra a instância antiga depois que a nova passa no health check do ALB (`/api/health/live`).
-5. Smoke test: `curl -s https://<dist>.cloudfront.net/api/health` → `{"status":"ok","db":"ok"}` e um upload pela interface.
+5. Smoke test: `curl -s https://d650hdzjflpz8.cloudfront.net/api/health` → `{"status":"ok","db":"ok"}` e um upload pela interface.
 
 Instâncias criadas por scale-out leem o mesmo `IMAGE_TAG`, então o grupo inteiro roda sempre a mesma versão. **Rollback:** rodar o `18_deploy.sh` com o SHA anterior; o script recusa um SHA que não conhece uma migração já aplicada (por isso o *expand/contract* da seção 5.9). O deploy continua manual: um merge só publica imagens (ADR-031).
 
@@ -1774,18 +1776,19 @@ Instâncias criadas por scale-out leem o mesmo `IMAGE_TAG`, então o grupo intei
 - **Até o feature freeze (05/12):** pode rodar commits da `dev`, para testar a integração com CloudFront, ALB, S3, SQS e workers. Quem implanta avisa a equipe.
 - **Depois do freeze:** só commits da `main` (apresentação, teste de carga e validação).
 - **Migrações:** um SHA que já aplicou migração no RDS não pode ser trocado por um SHA mais antigo, que não conhece a revisão nova (o Alembic falha na subida). Por isso, depois de implantar a `dev`, só se volta a implantar a `main` quando ela já contém esse commit, ou seja, depois do PR `dev → main`.
+- **Exceção registrada:** o walking skeleton só ficou pronto em 08/12, depois do freeze, e rodou o `d7145386` da `dev` até o deploy da `main` no mesmo dia (reports 16 e 18).
 
 ### 9.5 Cutover da `proto1-app` (#85 e #87)
 
 O RDS é compartilhado. Se a `proto1-app` reiniciar depois que uma migração da sprint 2 chegar ao banco, o Alembic dela (versão antiga) não reconhece a revisão nova e o container entra em loop de reinício. Por isso a ordem é:
 
-1. Walking skeleton da sprint 2 validado por `https://<dist>.cloudfront.net` (seção 9.3).
-2. **Parar a `proto1-app`** antes do primeiro deploy que traga migração da sprint 2 (a #64 é a primeira). **Feito em 2026-12-08** (`i-0aef26cfc5b4bbb7f`), antes de a primeira instância do `proto2-asg-app` aplicar a migração (report 16, seção 2). Os passos 3 a 5 continuam com a #87.
+1. Walking skeleton da sprint 2 validado por `https://d650hdzjflpz8.cloudfront.net` (seção 9.3).
+2. **Parar a `proto1-app`** antes do primeiro deploy que traga migração da sprint 2 (a #64 é a primeira). **Feito em 2026-12-08** (`i-0aef26cfc5b4bbb7f`), antes de a primeira instância do `proto2-asg-app` aplicar a migração (report 16, seção 2).
 3. **Liberar o Elastic IP** `proto1-eip` (cobra por hora mesmo com a instância parada). **Feito em 2026-12-08** (report 18, seção 4.2).
 4. Remover do `proto1-sg-db` a regra que aceita o `proto1-sg-web`. **Feito em 2026-12-08** (report 18, seção 7.4): o banco aceita só o `proto2-sg-app` e o `proto2-sg-worker`.
 5. Registrar no report 18 o novo endereço público e o que foi aposentado. **Feito** (report 18, seções 4.2 e 6).
 
-A instância parada, o `proto1-sg-web`, a `proto1-ec2-role` e os parâmetros `/proto1/prod/*` são apagados no teardown (#26), depois da nota. O endereço `52-15-241-143.sslip.io` deixa de responder no cutover.
+A instância parada, o `proto1-sg-web`, a `proto1-ec2-role`, os parâmetros `/proto1/prod/*` e a distribuição `proto2-cdn-poc` são apagados no teardown (#26), depois da nota. O endereço `52-15-241-143.sslip.io` deixa de responder no cutover.
 
 ---
 
@@ -2041,7 +2044,7 @@ A conta está no **plano gratuito da nova experiência**: créditos iniciais (US
 | Recurso | Custo aproximado | Cuidado |
 |---|---|---|
 | ALB `proto2-alb` | ~US$ 12 (hora + LCU) | Um ALB só (sem o LB2, ADR-021) |
-| IPv4 públicos (2 do ALB, 1 por instância, EIP até o cutover) | ~US$ 0,005/h cada → ~US$ 8–10 | Liberar o `proto1-eip` no cutover |
+| IPv4 públicos (2 do ALB, 1 por instância; o `proto1-eip` foi liberado em 08/12) | ~US$ 0,005/h cada → ~US$ 8–10 | Liberar o `proto1-eip` no cutover |
 | EC2 app `t3.small` *unlimited* (1–2 instâncias) | ~US$ 5–10 com escala agendada (~US$ 10–20 se 24/7) | Ações agendadas zerando o grupo de madrugada (ADR-032) |
 | EC2 workers `c7i-flex.large` (~30 h ligados) | ~US$ 3 | Mínimo 0; mínimo 1 só na demo e no teste de carga |
 | RDS `db.t4g.micro` (já existe) | ~US$ 8–10 | Parar quando não usar por dias (religa sozinho após 7 dias parado) |
