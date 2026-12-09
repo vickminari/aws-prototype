@@ -1285,7 +1285,7 @@ A tabela principal (main) da VPC fica sem associação explícita e sem rota par
 
 | Direção | Protocolo/porta | Origem | Motivo |
 |---|---|---|---|
-| Entrada | TCP 5432 | `proto1-sg-web` | Sprint 1: só a `proto1-app`. **Removida no cutover (#87)** |
+| Entrada | TCP 5432 | `proto1-sg-web` | Sprint 1: só a `proto1-app`. **Removida no cutover (#87, 2026-12-08)** |
 | Entrada | TCP 5432 | **`proto2-sg-app`** (`sg-08c0c7801bc208a53`) | Sprint 2 (#82): instâncias do app |
 | Entrada | TCP 5432 | **`proto2-sg-worker`** (`sg-0cf3cbd4c92f10d5c`) | Sprint 2 (#82): workers gravam metadados e status |
 | Saída | — | padrão | — |
@@ -1330,7 +1330,7 @@ O projeto usa só security groups (stateful); a NACL padrão da VPC não foi alt
 | IAM instance profile | `proto1-ec2-role` (seção 8.8) |
 | IMDS | v2 obrigatório, **hop limit 2** (ADR-013) |
 | User data | `infra/ec2/user-data.sh`: Docker, git, Compose/Buildx, swap de 2 GB, clone em `/opt/proto1` |
-| IP público | **Elastic IP** `proto1-eip` = `52.15.241.143` (`eipalloc-0bb1bc42c86ae9f31`); **liberado no cutover** |
+| IP público | **Elastic IP** `proto1-eip` = `52.15.241.143` (`eipalloc-0bb1bc42c86ae9f31`); **liberado no cutover** (#87, 2026-12-08) |
 
 ### 8.6 RDS PostgreSQL
 
@@ -1759,6 +1759,8 @@ Detalhes no [report 18](aws/report_18_deploy_proto2.md) (ADR-025).
 
 Instâncias criadas por scale-out leem o mesmo `IMAGE_TAG`, então o grupo inteiro roda sempre a mesma versão. **Rollback:** rodar o `18_deploy.sh` com o SHA anterior; o script recusa um SHA que não conhece uma migração já aplicada (por isso o *expand/contract* da seção 5.9). O deploy continua manual: um merge só publica imagens (ADR-031).
 
+**Deploy final feito em 2026-12-08** (report 18): a `main` (`832e7eaa`, merge do PR #127 `dev → main`) substituiu o SHA da `dev` do walking skeleton. O refresh do app levou 6 min 34 s, com **380 de 380** respostas HTTP 200 no `/api/health` durante a troca.
+
 **Qual commit roda na AWS (ADR-031):** há um só ambiente; o que está no ar é o SHA gravado em `IMAGE_TAG`.
 
 - **Até o feature freeze (05/12):** pode rodar commits da `dev`, para testar a integração com CloudFront, ALB, S3, SQS e workers. Quem implanta avisa a equipe.
@@ -1771,9 +1773,9 @@ O RDS é compartilhado. Se a `proto1-app` reiniciar depois que uma migração da
 
 1. Walking skeleton da sprint 2 validado por `https://<dist>.cloudfront.net` (seção 9.3).
 2. **Parar a `proto1-app`** antes do primeiro deploy que traga migração da sprint 2 (a #64 é a primeira). **Feito em 2026-12-08** (`i-0aef26cfc5b4bbb7f`), antes de a primeira instância do `proto2-asg-app` aplicar a migração (report 16, seção 2). Os passos 3 a 5 continuam com a #87.
-3. **Liberar o Elastic IP** `proto1-eip` (cobra por hora mesmo com a instância parada). Comandos no report 18, seção 4.2.
-4. Remover do `proto1-sg-db` a regra que aceita o `proto1-sg-web` (report 18, seção 4.2).
-5. Registrar no report 18 o novo endereço público e o que foi aposentado.
+3. **Liberar o Elastic IP** `proto1-eip` (cobra por hora mesmo com a instância parada). **Feito em 2026-12-08** (report 18, seção 4.2).
+4. Remover do `proto1-sg-db` a regra que aceita o `proto1-sg-web`. **Feito em 2026-12-08** (report 18, seção 7.4): o banco aceita só o `proto2-sg-app` e o `proto2-sg-worker`.
+5. Registrar no report 18 o novo endereço público e o que foi aposentado. **Feito** (report 18, seções 4.2 e 6).
 
 A instância parada, o `proto1-sg-web`, a `proto1-ec2-role` e os parâmetros `/proto1/prod/*` são apagados no teardown (#26), depois da nota. O endereço `52-15-241-143.sslip.io` deixa de responder no cutover.
 
@@ -2015,7 +2017,7 @@ O roteiro da apresentação e a tabela de contribuições ficam em [`apresentaca
 - [ ] Upload ao S3 por axios separado, sem cookie e sem header CSRF (o token não vaza para fora da origem).
 - [ ] ALB acessível só pela CloudFront: SG com a prefix list `com.amazonaws.global.cloudfront.origin-facing` + header `X-Origin-Verify` (sem ele, 403); segredo em `/proto2/infra/`, fora do alcance das instâncias.
 - [ ] HTTPS obrigatório na CloudFront (redirect) e HSTS pela response headers policy; cookie `__Host-`/`Secure` mantido (ADR-020).
-- [ ] Instâncias do app aceitam só o SG do ALB; workers sem inbound; RDS aceitando só `proto2-sg-app` e `proto2-sg-worker` (regra do `proto1-sg-web` removida no cutover).
+- [x] Instâncias do app aceitam só o SG do ALB; workers sem inbound; RDS aceitando só `proto2-sg-app` e `proto2-sg-worker` (regra do `proto1-sg-web` removida no cutover). Conferido nos reports 13, 16 e 18.
 - [ ] Roles separadas por função, com mínimo privilégio (seção 8.13); bucket com Block Public Access e CORS restrito à origem da aplicação.
 - [ ] Imagens Docker sem segredos (o `.env` só existe na instância, gerado do Parameter Store).
 - [ ] Reports, prints e relatório do Locust sem segredos, sem `fields` de upload e sem URLs pré-assinadas válidas.
