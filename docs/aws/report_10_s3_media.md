@@ -186,7 +186,7 @@ do formulário, access keys ou segredos.
 
 ## 7. Referências
 
-- [Arquitetura — seção 8.11](../ARQUITETURA.md#811-bucket-de-midia-proto2-media-sufixo-planejado-79)
+- [Arquitetura — seção 8.11](../ARQUITETURA.md#811-bucket-de-mídia-proto2-media-grupob31641132-79)
 - [Amazon S3 CORS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/ManageCorsUsing.html)
 - [Amazon S3 Block Public Access](https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html)
 - [S3 Object Ownership](https://docs.aws.amazon.com/AmazonS3/latest/userguide/about-object-ownership.html)
