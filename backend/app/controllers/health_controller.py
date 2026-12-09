@@ -36,5 +36,6 @@ def health(db: Session = Depends(get_db)) -> HealthRead:
     ),
     responses={200: {"description": "API no ar"}},
 )
-def health_live() -> HealthLiveRead:
+async def health_live() -> HealthLiveRead:
+    # async: roda no event loop e responde mesmo com o threadpool lotado (#129)
     return HealthLiveRead(status="ok")
