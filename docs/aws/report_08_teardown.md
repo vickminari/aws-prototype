@@ -30,14 +30,14 @@ Apagar todos os recursos das duas sprints depois da apresentação e da nota (#9
 | Modo padrão | `--dry-run` | Rodar o script sem argumentos nunca apaga nada; só leituras na AWS |
 | Execução | `--yes`, com 15 s para cancelar | Única forma de apagar; o aviso mostra a conta, a região e o `OWNER` antes de começar |
 | Identificação dos recursos | Nomes fixos da ARQUITETURA §8.1; IDs gerados (VPC, SGs, subnets, distribuições, buckets) procurados na hora | Os nomes são a convenção do projeto (ADR-019) e não dependem do `infra/.state/` de quem criou cada recurso |
-| Inventário | `resourcegroupstaggingapi get-resources` com `Project=proto1,proto2` na `us-east-2` e na `us-east-1` (CloudFront) | É a lista "por tag" pedida na issue e a prova final. `PreviousProject` aparece numa coluna própria |
+| Inventário | `resourcegroupstaggingapi get-resources` com `Project=proto1,proto2` na `us-east-2`; as distribuições, pela API da CloudFront com as mesmas tags | É a lista "por tag" pedida na issue e a prova final. `PreviousProject` aparece numa coluna própria. A CloudFront só aparece na API de tags da `us-east-1`, que a SCP da conta bloqueia (seção 10) |
 | Fora da API de tags | IAM, parâmetros, budgets e Elastic IPs listados à parte | A API de tags não lista roles do IAM nem budgets |
 | Idempotência | Cada passo procura o recurso antes de apagar | Se o script parar (ex.: sessão do CloudShell expirou), basta rodar `--yes` de novo |
 | RDS | `--skip-final-snapshot --delete-automated-backups` | Um snapshot também cobra armazenamento e os dados são de teste. Snapshots manuais `proto*` também saem |
 | Buckets | `aws s3 rm --recursive` + `delete-bucket`; o script **para** se o versionamento estiver ligado | Os dois buckets nunca tiveram versionamento (ARQ §8.7 e §8.11); com versões, o `rm` deixaria o bucket não vazio |
 | Security groups | Primeiro revoga **todas** as regras dos cinco grupos, depois apaga | Os grupos se referenciam (`proto1-sg-db` ← `proto2-sg-app`/`proto2-sg-worker`, `proto2-sg-app` ← `proto2-sg-alb`, `proto2-sg-alb` → `proto2-sg-app`); um grupo citado numa regra não pode ser apagado |
 | Esperas | `wait` da AWS CLI (CloudFront, instâncias, ALB, RDS) e novas tentativas a cada 20 s (SGs, subnets, VPC) | As interfaces de rede do ALB e do RDS levam alguns minutos para sumir depois do recurso |
-| Elastic IPs | Só os com tag `Project`; os demais são listados e não tocados | O `proto1-eip` saiu no cutover (#87). As duas entradas sem nome do report 18 (seção 10) devem ser dos nós do ALB e somem com ele; o inventário mostra o dono da interface para conferir |
+| Elastic IPs | Liberados os com tag `Project` e os associados a uma interface da `proto1-vpc`; os demais são listados e não tocados | O `proto1-eip` saiu no cutover (#87). As duas entradas sem nome do report 18 (seção 10) têm `AllocationId` e são da própria conta: continuariam cobrando depois da VPC. O inventário guarda os endereços antes de a interface sumir e mostra a VPC e a descrição dela |
 | Budgets | Mantidos no `--yes`; só saem com `--yes --budgets` | São o alarme de "algo continua cobrando". Ficam até a conferência de 48 h (seção 7.3). Membros da Equipe não veem faturamento: se a API recusar, o proprietário apaga pelo console |
 
 ### 3.1 Inventário (ARQUITETURA §8.1)
@@ -181,6 +181,9 @@ O teardown em si é gratuito. Durante a execução, a CloudFront e o RDS continu
 | `DependencyViolation` ao apagar SG, subnet ou VPC | Interfaces de rede do ALB ou do RDS ainda existem: o script tenta de novo a cada 20 s (até 5 min). Se persistir, `aws ec2 describe-network-interfaces --filters Name=vpc-id,Values=<vpc>` mostra quem ainda usa a VPC |
 | Bucket com versionamento | O script para antes de apagar. Esvaziar as versões com `aws s3api delete-objects` (lista de `list-object-versions`) ou pelo console (*Empty*), e rodar o `--yes` de novo |
 | `delete-budget` com `AccessDenied` | Membros da Equipe não acessam faturamento: o proprietário apaga em Billing → Budgets |
+| Dry-run real (09/12): `AccessDeniedException` em `tag:GetResources` na `us-east-1`, por *explicit deny* de uma SCP da organização | A nova experiência da AWS restringe regiões por SCP. O inventário da CloudFront passou a usar `cloudfront list-distributions` + `list-tags-for-resource` |
+| Dry-run real (09/12): a `proto2-cdn-poc` apareceu com `Enabled=Deployed` | A distribuição foi criada pelo console sem comentário, e o `read` do bash junta campos vazios do `--output text`: o estado era lido na coluna errada, e o `--yes` não a desabilitaria antes de apagar. O estado passou a ser lido em JSON com `jq` |
+| Dry-run real (09/12): contagem de parâmetros em `/proto2/` impressa como "10" e "3" | A AWS CLI aplica o `--query length(...)` a cada página. A contagem passou a ser feita sobre os nomes (13). A exclusão já pegava os 13 |
 | Inventário final ainda lista recursos apagados | A API de tags leva alguns minutos para atualizar (principalmente CloudFront e RDS). Rodar o dry-run de novo após 15 min |
 
 ## 11. Como desfazer
