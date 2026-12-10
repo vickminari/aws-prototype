@@ -123,13 +123,27 @@ tagged_resources() {
     --output text
 }
 
+# A CloudFront é global, e a API de tags só a lista na us-east-1, que a SCP da conta
+# bloqueia (report 08, seção 10). As distribuições são lidas pela própria API da CloudFront.
+# Saída no mesmo formato do tagged_resources: ARN, Project, PreviousProject, Owner.
+cdn_tagged() {
+  local arn tags project
+  for arn in $(clean "$(aws cloudfront list-distributions --output text       --query 'DistributionList.Items[].ARN')"); do
+    tags="$(aws cloudfront list-tags-for-resource --resource "${arn}" --output text \
+      --query '[Tags.Items[?Key==`Project`].Value | [0], Tags.Items[?Key==`PreviousProject`].Value | [0], Tags.Items[?Key==`Owner`].Value | [0]]')"
+    project="${tags%%$'\t'*}"
+    case " ${CDN_PROJECT_TAGS} " in
+      *" ${project} "*) printf '%s\t%s\n' "${arn}" "${tags}" ;;
+    esac
+  done
+}
+
 inventory() {
   local title="$1" out_file="$2"
   log "${title}"
   {
     tagged_resources "${AWS_REGION}"
-    # A CloudFront é global e aparece na API de tags da us-east-1.
-    tagged_resources us-east-1 | grep ':cloudfront::' || true
+    cdn_tagged
   } | sed 's/\tNone/\t-/g' | sort -u > "${out_file}"
   if [ -s "${out_file}" ]; then
     printf '    %-110s %-8s %-8s %s\n' "ARN" "Project" "Previous" "Owner"
@@ -168,18 +182,34 @@ for role in "${ROLES[@]}"; do
 done
 for prefix in "${PARAM_PATHS[@]}"; do
   count="$(aws ssm get-parameters-by-path --path "${prefix}" --recursive \
-    --query 'length(Parameters)' --output text)"
+    --query 'Parameters[].Name' --output text | tr '\t' '\n' | grep -c '^/' || true)"
   printf '    Parâmetros em %s/: %s\n' "${prefix}" "${count}"
 done
 budgets="$(aws budgets describe-budgets --account-id "${ACCOUNT_ID}" \
   --query 'Budgets[].BudgetName' --output text 2>/dev/null || echo '(sem permissão para listar)')"
 printf '    Budgets: %s\n' "$(clean "${budgets}")"
-eips="$(aws ec2 describe-addresses --output text \
-  --query 'Addresses[].[PublicIp, AllocationId, Tags[?Key==`Project`].Value | [0], NetworkInterfaceOwnerId]')"
-if [ -n "$(clean "${eips}")" ]; then
-  printf '    Elastic IPs (PublicIp, AllocationId, Project, dono da interface):\n'
-  printf '%s\n' "${eips}" | sed 's/^/      /'
-fi
+# Elastic IPs: com a tag do projeto ou associados a uma interface da proto1-vpc. Os
+# segundos são guardados agora, porque a interface some com o recurso dono dela e o
+# endereço fica alocado (e cobrando) sem nenhuma ligação com a VPC.
+VPC_ID="$(clean "$(aws ec2 describe-vpcs --filters "Name=tag:Name,Values=${VPC_NAME}" \
+  --query 'Vpcs[0].VpcId' --output text)")"
+EIP_ALLOCS=()
+while IFS=$'\t' read -r ip alloc eni project; do
+  [ -n "${alloc}" ] || continue
+  eni_vpc="-"; eni_desc="-"
+  if [ "${eni}" != "None" ]; then
+    read -r eni_vpc eni_desc <<< "$(aws ec2 describe-network-interfaces --network-interface-ids "${eni}" \
+      --query 'NetworkInterfaces[0].[VpcId, Description]' --output text 2>/dev/null || echo '- -')"
+  fi
+  printf '    Elastic IP %s (%s): Project=%s, interface %s na %s (%s)\n' \
+    "${ip}" "${alloc}" "${project}" "${eni}" "${eni_vpc}" "${eni_desc:--}"
+  if [ "${project}" = "proto1" ] || [ "${project}" = "proto2" ] \
+      || { [ -n "${VPC_ID}" ] && [ "${eni_vpc}" = "${VPC_ID}" ]; }; then
+    EIP_ALLOCS+=("${alloc}")
+  fi
+done < <(aws ec2 describe-addresses --output text \
+  --query 'Addresses[].[PublicIp, AllocationId, NetworkInterfaceId, Tags[?Key==`Project`].Value | [0]]' | grep -v '^None$' || true)
+[ "${#EIP_ALLOCS[@]}" -eq 0 ] || printf '    Serão liberados no passo 8: %s\n' "${EIP_ALLOCS[*]}"
 
 # ---------------------------------------------------------------------------
 # 1. CloudFront: uma distribuição só pode ser apagada desabilitada e já propagada.
@@ -199,12 +229,19 @@ done < <(aws cloudfront list-distributions --output text \
 
 if [ "${#DIST_IDS[@]}" -eq 0 ]; then nothing; fi
 for dist_id in "${DIST_IDS[@]}"; do
-  read -r comment enabled status <<< "$(aws cloudfront get-distribution --id "${dist_id}" --output text \
-    --query 'Distribution.[DistributionConfig.Comment, DistributionConfig.Enabled, Status]')"
+  aws cloudfront get-distribution --id "${dist_id}" --output json \
+    --query 'Distribution.{c: DistributionConfig.Comment, e: DistributionConfig.Enabled, s: Status}' > "${TMP_DIR}/dist-state.json"
+  comment="$(jq -r '.c // ""' "${TMP_DIR}/dist-state.json")"
+  enabled="$(jq -r '.e' "${TMP_DIR}/dist-state.json")"
+  status="$(jq -r '.s' "${TMP_DIR}/dist-state.json")"
+  case "${enabled}" in
+    true|false) ;;
+    *) fail "Não foi possível ler o estado da distribuição ${dist_id}." ;;
+  esac
   printf '    %s (%s): Enabled=%s, Status=%s\n' "${dist_id}" "${comment}" "${enabled}" "${status}"
   [ "${APPLY}" -eq 1 ] || { printf '    [dry-run] desabilitar, esperar Deployed e apagar %s\n' "${dist_id}"; continue; }
 
-  if [ "${enabled}" = "True" ]; then
+  if [ "${enabled}" = "true" ]; then
     aws cloudfront get-distribution-config --id "${dist_id}" > "${TMP_DIR}/dist.json"
     etag="$(jq -r '.ETag' "${TMP_DIR}/dist.json")"
     jq '.DistributionConfig | .Enabled = false' "${TMP_DIR}/dist.json" > "${TMP_DIR}/dist-off.json"
@@ -267,10 +304,10 @@ if [ -n "${LEGACY_IDS}" ]; then
 fi
 
 # Instâncias que sobraram com as tags do projeto (não deveria haver nenhuma).
-LEFT="$(clean "$(aws ec2 describe-instances --output text \
+[ "${APPLY}" -eq 0 ] || LEFT="$(clean "$(aws ec2 describe-instances --output text \
   --filters "Name=tag:Project,Values=proto1,proto2" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
   --query 'Reservations[].Instances[].[InstanceId, Tags[?Key==`Name`].Value | [0]]')")"
-[ -z "${LEFT}" ] || printf '    Atenção, instâncias do projeto ainda ativas:\n%s\n' "${LEFT}"
+[ -z "${LEFT:-}" ] || printf '    Atenção, instâncias do projeto ainda ativas:\n%s\n' "${LEFT}"
 
 # ---------------------------------------------------------------------------
 # 3. ALB e target group (o target group só sai depois do listener que o usa).
@@ -393,6 +430,17 @@ else
     --query 'NetworkInterfaces[].[NetworkInterfaceId, InterfaceType, Description]' --output text)")"
   [ -z "${ENIS}" ] || printf '    Interfaces de rede ainda na VPC (somem com o ALB/RDS/instâncias):\n%s\n' "${ENIS}" | sed '2,$s/^/      /'
 
+  # Elastic IPs guardados no inventário: soltos da interface (se ainda houver) e liberados.
+  for alloc in "${EIP_ALLOCS[@]}"; do
+    assoc="$(aws ec2 describe-addresses --allocation-ids "${alloc}" \
+      --query 'Addresses[0].AssociationId' --output text 2>/dev/null || echo gone)"
+    [ "${assoc}" = "gone" ] && continue
+    if [ "${assoc}" != "None" ]; then
+      run aws ec2 disassociate-address --association-id "${assoc}"
+    fi
+    run aws ec2 release-address --allocation-id "${alloc}"
+  done
+
   for ep in $(clean "$(aws ec2 describe-vpc-endpoints --filters "Name=vpc-id,Values=${VPC_ID}" \
       --query 'VpcEndpoints[].VpcEndpointId' --output text)"); do
     run aws ec2 delete-vpc-endpoints --vpc-endpoint-ids "${ep}" --query 'Unsuccessful' --output text
@@ -414,12 +462,6 @@ else
   run retry 6 aws ec2 delete-vpc --vpc-id "${VPC_ID}"
 fi
 
-# Elastic IPs com a tag do projeto (o proto1-eip saiu no cutover, #87). Os endereços
-# sem tag de dono AWS (ex.: nós do ALB) somem sozinhos e não são tocados.
-for alloc in $(clean "$(aws ec2 describe-addresses --filters "Name=tag:Project,Values=proto1,proto2" \
-    --query 'Addresses[].AllocationId' --output text)"); do
-  run aws ec2 release-address --allocation-id "${alloc}"
-done
 
 # ---------------------------------------------------------------------------
 # 9. Parâmetros: depois de tudo o que os lê (instâncias e scripts).
