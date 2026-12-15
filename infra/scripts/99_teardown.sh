@@ -430,15 +430,34 @@ else
     --query 'NetworkInterfaces[].[NetworkInterfaceId, InterfaceType, Description]' --output text)")"
   [ -z "${ENIS}" ] || printf '    Interfaces de rede ainda na VPC (somem com o ALB/RDS/instâncias):\n%s\n' "${ENIS}" | sed '2,$s/^/      /'
 
-  # Elastic IPs guardados no inventário: soltos da interface (se ainda houver) e liberados.
+  # Elastic IPs guardados no inventário. Os da proto1-vpc estão nas interfaces do ALB
+  # (dry-run de 15/12): o ALB os gerencia, e um disassociate seria recusado. Por isso o
+  # script espera a interface sumir (o endereço se solta sozinho) e libera o que sobrar.
   for alloc in "${EIP_ALLOCS[@]}"; do
-    assoc="$(aws ec2 describe-addresses --allocation-ids "${alloc}" \
-      --query 'Addresses[0].AssociationId' --output text 2>/dev/null || echo gone)"
-    [ "${assoc}" = "gone" ] && continue
-    if [ "${assoc}" != "None" ]; then
-      run aws ec2 disassociate-address --association-id "${assoc}"
+    if [ "${APPLY}" -eq 0 ]; then
+      printf '    [dry-run] esperar %s se soltar da interface e liberá-lo (release-address)\n' "${alloc}"
+      continue
     fi
-    run aws ec2 release-address --allocation-id "${alloc}"
+    for ((i = 1; i <= 30; i++)); do
+      assoc="$(aws ec2 describe-addresses --allocation-ids "${alloc}" \
+        --query 'Addresses[0].AssociationId' --output text 2>/dev/null || echo gone)"
+      [ "${assoc}" = "None" ] || [ "${assoc}" = "gone" ] && break
+      printf '    %s ainda associado (%s); nova consulta em 20 s\n' "${alloc}" "${assoc}"
+      sleep 20
+    done
+    case "${assoc}" in
+      gone) printf '    %s já foi liberado pela AWS\n' "${alloc}" ;;
+      None)
+        if ! run aws ec2 release-address --allocation-id "${alloc}"; then
+          # Só segue se a AWS liberou o endereço no meio-tempo.
+          if aws ec2 describe-addresses --allocation-ids "${alloc}" >/dev/null 2>&1; then
+            fail "Não foi possível liberar ${alloc}."
+          fi
+          printf '    %s foi liberado pela AWS durante a tentativa\n' "${alloc}"
+        fi
+        ;;
+      *) fail "${alloc} continua associado a ${assoc} depois de 10 min. Veja o report 08, seção 10." ;;
+    esac
   done
 
   for ep in $(clean "$(aws ec2 describe-vpc-endpoints --filters "Name=vpc-id,Values=${VPC_ID}" \
