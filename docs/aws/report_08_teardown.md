@@ -2,12 +2,12 @@
 
 | Campo | Valor |
 |---|---|
-| Responsável | Gabriel Lopes |
+| Responsável | Gabriel Lopes (script, inventário e dry-run); José Victor (revisão e execução) |
 | Issue | #26 |
-| Data | 2026-12-09 (script e dry-run); execução e conferência de 48 h: _a preencher_ |
+| Data | 2026-12-09 (script e dry-run); 2026-12-26 (execução); conferência de 48 h: a partir de 2026-12-28 16:25 |
 | Script relacionado | `infra/scripts/99_teardown.sh` |
 
-> **Situação:** script pronto e testado em dry-run fora da AWS (AWS CLI simulada). Falta rodar o dry-run no CloudShell, a revisão por outro membro, a execução com `--yes`, a conferência de 48 h e os prints de custo (seção 7).
+> **Situação:** teardown executado em 2026-12-26, das 16:08 às 16:25. Todos os recursos do projeto foram apagados, menos os dois budgets. Falta a conferência de 48 h (seção 7.3) e, depois dela, apagar os budgets.
 
 ## 1. Objetivo
 
@@ -74,9 +74,21 @@ Apagar todos os recursos das duas sprints depois da apresentação e da nota (#9
    bash infra/scripts/99_teardown.sh 2>&1 | tee teardown-dry-run.txt
    ```
 
-   _A preencher: print ou trecho do inventário e do plano._
+   Repetido em 26/12, antes da execução, com o mesmo total do dry-run revisado em 15/12:
 
-2. **Revisão:** outro membro confere o `teardown-dry-run.txt` contra a seção 3.1 (nenhum recurso de fora do projeto, nenhum do projeto faltando) e aprova no PR. _Revisor: a preencher._
+   ```text
+   ==> Inventário por tag antes do teardown
+       Total: 61
+   ==> Recursos fora da API de tags (procurados pelo nome)
+       IAM role proto1-ec2-role
+       IAM role proto2-app-role
+       IAM role proto2-worker-role
+       Parâmetros em /proto1/: 8
+       Parâmetros em /proto2/: 13
+       Budgets: proto1-budget	proto2-budget
+   ```
+
+2. **Revisão:** outro membro confere o `teardown-dry-run.txt` contra a seção 3.1 (nenhum recurso de fora do projeto, nenhum do projeto faltando) e aprova no PR. Revisado por José Victor: dry-run de 15/12 aprovado em comentário na #26.
 
 3. **Execução** (de 30 a 45 min, por causa da CloudFront e do RDS):
 
@@ -84,7 +96,9 @@ Apagar todos os recursos das duas sprints depois da apresentação e da nota (#9
    bash infra/scripts/99_teardown.sh --yes 2>&1 | tee teardown-yes.txt
    ```
 
-   _A preencher: data/hora, duração e a mensagem final._
+   Executado em 26/12/2026, das 16:08:39 às 16:25:17 (16 min 38 s), pela AWS CLI local (seção 10). Os 11 passos terminaram sem falha. A conferência final saiu com código 1 porque a API de tags ainda listava 5 recursos já apagados (seção 7.2).
+
+   A `proto2-cdn` foi desabilitada à parte, com o mesmo `update-distribution` do passo 1, enquanto o script esperava a `proto2-cdn-poc`: as duas propagaram ao mesmo tempo.
 
 4. **Conferência de 48 h** (seção 7.3) e, se não houver nada cobrando, os budgets:
 
@@ -139,7 +153,22 @@ aws budgets delete-budget --account-id <conta> --budget-name proto2-budget
 
 ## 6. Recursos apagados
 
-_A preencher com a saída do `--yes` (IDs de cada recurso). A lista esperada é a da seção 3.1._
+Apagados em 26/12/2026, na ordem da seção 3.2:
+
+| Passo | Recursos |
+|---|---|
+| 1. CloudFront | `proto2-cdn-poc` (`EKBEILLIVPB4U`), `proto2-cdn` (`E1E4PFN2G17WF5`) |
+| 2. Compute | `proto2-asg-app` (com a instância `i-05331dca592f6a9c8`), `proto2-asg-worker`, `proto2-lt-app` (`lt-0c7fe1b73c6f2c303`), `proto2-lt-worker` (`lt-0855f22bc0248e9c1`), `proto1-app` (`i-0aef26cfc5b4bbb7f`); os volumes saíram com as instâncias |
+| 3. ALB | `proto2-alb` (com o listener e a regra), `proto2-tg-app` |
+| 4. SQS | `proto2-media-jobs`, `proto2-media-jobs-dlq` (as duas vazias) |
+| 5. RDS | `proto1-db` (com os backups automáticos), `proto1-db-subnets` |
+| 6. S3 | `proto1-avatars-grupob31641132` (6 objetos), `proto2-media-grupob31641132` (2034 objetos, 278 MB) |
+| 7. Security groups | `proto2-sg-alb` (`sg-06c2cf301fb1fdb9b`), `proto2-sg-app` (`sg-08c0c7801bc208a53`), `proto2-sg-worker` (`sg-0cf3cbd4c92f10d5c`), `proto1-sg-web` (`sg-09b1318a081965dfc`), `proto1-sg-db` (`sg-035eab28e4158d2d8`) |
+| 8. Rede | `proto1-s3-endpoint` (`vpce-017bafa392c655d53`), quatro subnets, três route tables, `proto1-igw` (`igw-032cab57d8414bfdf`), `proto1-vpc` (`vpc-0e3944afb658f063f`). Os dois Elastic IPs do ALB já tinham sido liberados pela AWS |
+| 9. Parâmetros | 8 em `/proto1/` e 13 em `/proto2/` |
+| 10. IAM e CloudWatch | `proto1-ec2-role`, `proto2-app-role`, `proto2-worker-role` e os instance profiles; log groups `/proto2/app` e `/proto2/worker`. Os alarmes já não existiam quando o script chegou aqui |
+
+**Mantidos:** `proto1-budget` e `proto2-budget`, até a conferência de 48 h.
 
 ## 7. Verificação
 
@@ -154,17 +183,44 @@ aws resourcegroupstaggingapi get-resources --tag-filters Key=Project,Values=prot
 aws resourcegroupstaggingapi get-resources --region us-east-1 --tag-filters Key=Project,Values=proto1,proto2 --query 'length(ResourceTagMappingList)'
 ```
 
-Esperado: `0` nas duas regiões (aceite da #26). _A preencher._
+Esperado: `0` na `us-east-2` (aceite da #26). A consulta na `us-east-1` é bloqueada pela SCP da conta (seção 10); no lugar dela, `aws cloudfront list-distributions` confirma que não há mais distribuições.
+
+Resultado em 26/12, às 16:25: a API de tags ainda listava 5 recursos, já apagados segundo a API do EC2:
+
+| Listado pela API de tags | Estado real no EC2 |
+|---|---|
+| `i-05331dca592f6a9c8`, `i-0aef26cfc5b4bbb7f` | `terminated` |
+| `vol-092eda23658a178c5`, `vol-0e402bc3f8b4f7395` | `InvalidVolume.NotFound` |
+| `vpce-017bafa392c655d53` | `InvalidVpcEndpointId.NotFound` |
+
+Também foram consultados, sem nenhum recurso restante do projeto: CloudFront, Auto Scaling, launch templates, ALB, SQS, RDS (com snapshots e backups), S3, Elastic IPs, interfaces de rede, security groups, VPC, Parameter Store, IAM, alarmes e log groups. Sobraram só a VPC padrão da conta e os dois budgets.
+
+_A preencher: horário em que a API de tags passou a devolver `0`._
 
 ### 7.3 Custos e conferência de 48 h
 
-_A preencher: print do Cost Explorer (custo bruto por serviço, com créditos excluídos, de novembro e dezembro de 2026) e do `proto2-budget`. O gasto aparece com até 24 h de atraso; a conferência é feita 48 h depois da execução, olhando se algum serviço ainda tem custo no dia._
+Custo bruto por serviço (Cost Explorer, créditos excluídos), consultado em 26/12 antes da execução:
+
+| Serviço | Novembro | Dezembro (até 26/12) |
+|---|---|---|
+| RDS | US$ 7,42 | US$ 11,65 |
+| EC2 (instâncias) | US$ 4,04 | US$ 10,25 |
+| Elastic Load Balancing | — | US$ 9,99 |
+| VPC | US$ 1,94 | US$ 7,16 |
+| EC2 (outros) | US$ 0,87 | US$ 2,07 |
+| S3 | — | US$ 0,02 |
+| **Total** | **US$ 14,27** | **US$ 41,14** |
+
+O `proto2-budget` (US$ 40 por mês) foi ultrapassado em dezembro: a aplicação ficou no ar depois da entrega, a cerca de US$ 1,82 por dia, até o teardown.
+
+O gasto aparece com até 24 h de atraso, então o valor de 26/12 ainda vai subir. A conferência é feita 48 h depois da execução, olhando se algum serviço ainda tem custo no dia.
 
 | Período | Gasto bruto | Observação |
 |---|---|---|
-| Sprint 1 (até 24/11) | _a preencher_ | |
-| Sprint 2 (25/11 a 09/12) | _a preencher_ | estimativa do report 09 |
-| Depois do teardown (48 h) | _esperado US$ 0_ | |
+| Sprint 1 (até 24/11) | US$ 8,97 | |
+| Sprint 2 (25/11 a 09/12) | US$ 16,49 | |
+| Da entrega ao teardown (10/12 a 26/12) | US$ 29,95 | valor parcial no dia 26/12 |
+| Depois do teardown (48 h) | _a preencher em 28/12; esperado US$ 0_ | |
 
 ## 8. Como conectar / integrar
 
@@ -185,7 +241,9 @@ O teardown em si é gratuito. Durante a execução, a CloudFront e o RDS continu
 | Dry-run real (09/12): a `proto2-cdn-poc` apareceu com `Enabled=Deployed` | A distribuição foi criada pelo console sem comentário, e o `read` do bash junta campos vazios do `--output text`: o estado era lido na coluna errada, e o `--yes` não a desabilitaria antes de apagar. O estado passou a ser lido em JSON com `jq` |
 | Dry-run real (09/12): contagem de parâmetros em `/proto2/` impressa como "10" e "3" | A AWS CLI aplica o `--query length(...)` a cada página. A contagem passou a ser feita sobre os nomes (13). A exclusão já pegava os 13 |
 | Dry-run real (15/12): os dois Elastic IPs sem nome estão nas interfaces `ELB app/proto2-alb/...`, e um deles mudou desde 09/12 (`77.112.239.4` → `3.137.129.78`) | Confirma a suspeita do report 18: são do ALB, que troca de endereço quando troca de nó. Um `disassociate-address` seria recusado; o passo 8 espera a interface sumir. Se o endereço continuar associado por 10 min, o script para e mostra a associação |
-| Inventário final ainda lista recursos apagados | A API de tags leva alguns minutos para atualizar (principalmente CloudFront e RDS). Rodar o dry-run de novo após 15 min |
+| Inventário final ainda lista recursos apagados | A API de tags leva alguns minutos para atualizar. Na execução de 26/12, foram as duas instâncias, os dois volumes e o endpoint S3. Consultar o recurso na API do próprio serviço e repetir o inventário depois |
+| Execução (26/12): `ResourceInUse` ao apagar o `proto2-tg-app` logo depois do ALB | O listener ainda constava como ativo. O `retry` do script resolveu na segunda tentativa, 20 s depois |
+| Execução fora do CloudShell, no Git Bash do Windows | A AWS CLI devolve as linhas com CRLF, o Git Bash converte `/proto1` em caminho do Windows e o `jq` não vem instalado. Solução: remover o `\r` da saída do `aws`, exportar `MSYS_NO_PATHCONV=1` e fornecer um `jq`. O script não mudou; no CloudShell nada disso é necessário |
 
 ## 11. Como desfazer
 
