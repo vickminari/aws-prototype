@@ -9,7 +9,7 @@ O SGM é um "drive" na nuvem: cada usuário envia, organiza, pesquisa e reproduz
 
 Na AWS, a aplicação roda atrás da **CloudFront** (HTTPS) e de um **Application Load Balancer**, num **Auto Scaling group** que escala por CPU, por memória e pelo número de requisições. O processamento de áudio e vídeo vai para uma **fila SQS**, consumida por **workers** com Auto Scaling próprio, que sobe de 0 instância conforme o tamanho da fila. Os arquivos ficam num bucket **S3** privado e os dados no **RDS PostgreSQL**.
 
-**Produção:** **<https://d650hdzjflpz8.cloudfront.net>** (região `us-east-2`). O endereço depende dos grupos de Auto Scaling e do RDS ligados (fora do horário de uso o app fica em 0 instância, ADR-032); depois do teardown (report 08, #26) ele deixa de responder.
+**Produção:** encerrada em 26/12/2026, depois do fim da disciplina ([report 08](docs/aws/report_08_teardown.md), #26). O endereço <https://d650hdzjflpz8.cloudfront.net> (região `us-east-2`) não responde mais.
 
 | Sprint | Período | Entrega |
 |---|---|---|
@@ -190,7 +190,7 @@ Cada recurso tem um report com objetivo, decisões, passo a passo, script equiva
 | [17](docs/aws/report_17_asg_worker.md) | Auto Scaling dos workers pela fila | [`17_asg_worker.sh`](infra/scripts/17_asg_worker.sh) | #86 | José Victor |
 | [18](docs/aws/report_18_deploy_proto2.md) | Deploy por instance refresh e cutover da proto1 | [`18_deploy.sh`](infra/scripts/18_deploy.sh) | #87 | Jailson Zarur |
 | [19](docs/aws/report_19_app_resiliencia.md) | Health check tolerante e escala por requisições no ASG do app | [`19_app_resiliencia.sh`](infra/scripts/19_app_resiliencia.sh) | #130 | José Victor |
-| 08 | Teardown e custos (proto1 + proto2) | — | #26 | Gabriel Lopes (depois da avaliação) |
+| [08](docs/aws/report_08_teardown.md) | Teardown e custos (proto1 + proto2) | [`99_teardown.sh`](infra/scripts/99_teardown.sh) | #26 | Gabriel Lopes e José Victor |
 
 **Sprint 1:**
 
