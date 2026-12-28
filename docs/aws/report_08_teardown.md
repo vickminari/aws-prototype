@@ -195,7 +195,7 @@ Resultado em 26/12, às 16:25: a API de tags ainda listava 5 recursos, já apaga
 
 Também foram consultados, sem nenhum recurso restante do projeto: CloudFront, Auto Scaling, launch templates, ALB, SQS, RDS (com snapshots e backups), S3, Elastic IPs, interfaces de rede, security groups, VPC, Parameter Store, IAM, alarmes e log groups. Sobraram só a VPC padrão da conta e os dois budgets.
 
-_A preencher: horário em que a API de tags passou a devolver `0`._
+**Resultado final:** na consulta de 27/12, às 21:59, a API de tags devolveu `0` recursos com `Project=proto1` ou `Project=proto2`. Na última consulta de 26/12, às 20:47, ela ainda listava dois já apagados: a `proto1-app` e o endpoint S3.
 
 ### 7.3 Custos e conferência de 48 h
 
@@ -241,7 +241,7 @@ O teardown em si é gratuito. Durante a execução, a CloudFront e o RDS continu
 | Dry-run real (09/12): a `proto2-cdn-poc` apareceu com `Enabled=Deployed` | A distribuição foi criada pelo console sem comentário, e o `read` do bash junta campos vazios do `--output text`: o estado era lido na coluna errada, e o `--yes` não a desabilitaria antes de apagar. O estado passou a ser lido em JSON com `jq` |
 | Dry-run real (09/12): contagem de parâmetros em `/proto2/` impressa como "10" e "3" | A AWS CLI aplica o `--query length(...)` a cada página. A contagem passou a ser feita sobre os nomes (13). A exclusão já pegava os 13 |
 | Dry-run real (15/12): os dois Elastic IPs sem nome estão nas interfaces `ELB app/proto2-alb/...`, e um deles mudou desde 09/12 (`77.112.239.4` → `3.137.129.78`) | Confirma a suspeita do report 18: são do ALB, que troca de endereço quando troca de nó. Um `disassociate-address` seria recusado; o passo 8 espera a interface sumir. Se o endereço continuar associado por 10 min, o script para e mostra a associação |
-| Inventário final ainda lista recursos apagados | A API de tags leva alguns minutos para atualizar. Na execução de 26/12, foram as duas instâncias, os dois volumes e o endpoint S3. Consultar o recurso na API do próprio serviço e repetir o inventário depois |
+| Inventário final ainda lista recursos apagados | A API de tags demora para atualizar: na execução de 26/12 levou mais de 4 h. Foram as duas instâncias, os dois volumes e o endpoint S3. Consultar o recurso na API do próprio serviço e repetir o inventário depois |
 | Execução (26/12): `ResourceInUse` ao apagar o `proto2-tg-app` logo depois do ALB | O listener ainda constava como ativo. O `retry` do script resolveu na segunda tentativa, 20 s depois |
 | Execução fora do CloudShell, no Git Bash do Windows | A AWS CLI devolve as linhas com CRLF, o Git Bash converte `/proto1` em caminho do Windows e o `jq` não vem instalado. Solução: remover o `\r` da saída do `aws`, exportar `MSYS_NO_PATHCONV=1` e fornecer um `jq`. O script não mudou; no CloudShell nada disso é necessário |
 
