@@ -30,6 +30,8 @@ Nunca faça push direto na `dev` ou na `main`, `push --force` ou squash.
 ### Branches `dev` e `main` (sprint 2, ADR-031)
 
 > **Desde 09/12/2026**, depois do deploy da entrega (PR #141, `dev → main`), a branch padrão do GitHub é a **`main`**: os PRs das issues que restam abrem contra ela. A `dev` fica como registro da sprint 2. As regras abaixo descrevem como a sprint 2 funcionou até a entrega.
+>
+> **Desde 29/12/2026**, com a disciplina encerrada, a `main` e a `dev` não exigem mais aprovação. Continuam valendo o PR, o CI verde (Backend e Frontend) e o bloqueio de `push --force` e de exclusão.
 
 - **`dev`** era a branch padrão até 09/12: todo PR de issue ia para ela, com 1 aprovação.
 - **`main`** é o que está em produção. Só recebe PR `dev → main`, quando a equipe decide publicar (fim de marco, feature freeze). Esse PR precisa de **2 aprovações** (com o autor, maioria da equipe: 3 de 5).
