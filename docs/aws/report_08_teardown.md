@@ -4,10 +4,10 @@
 |---|---|
 | Responsável | Gabriel Lopes (script, inventário e dry-run); José Victor (revisão e execução) |
 | Issue | #26 |
-| Data | 2026-12-09 (script e dry-run); 2026-12-26 (execução); conferência de 48 h: a partir de 2026-12-28 16:25 |
+| Data | 2026-12-09 (script e dry-run); 2026-12-26 (execução); 2026-12-29 (conferência de custo e budgets) |
 | Script relacionado | `infra/scripts/99_teardown.sh` |
 
-> **Situação:** teardown executado em 2026-12-26, das 16:08 às 16:25. Todos os recursos do projeto foram apagados, menos os dois budgets. Falta a conferência de 48 h (seção 7.3) e, depois dela, apagar os budgets.
+> **Situação:** teardown executado em 2026-12-26, das 16:08 às 16:25. Conferência de custo feita em 2026-12-29, sem nada cobrando (seção 7.3); os dois budgets foram apagados em seguida. Não resta nenhum recurso do projeto na conta.
 
 ## 1. Objetivo
 
@@ -106,6 +106,8 @@ Apagar todos os recursos das duas sprints depois da apresentação e da nota (#9
    bash infra/scripts/99_teardown.sh --yes --budgets
    ```
 
+   Feito em 29/12. Como só restavam os budgets, foi usado direto o comando do passo 11 (`aws budgets delete-budget`), uma vez para cada um.
+
 ## 5. Equivalente via AWS CLI
 
 O script é a própria sequência de comandos da AWS CLI. Os principais de cada passo:
@@ -168,7 +170,7 @@ Apagados em 26/12/2026, na ordem da seção 3.2:
 | 9. Parâmetros | 8 em `/proto1/` e 13 em `/proto2/` |
 | 10. IAM e CloudWatch | `proto1-ec2-role`, `proto2-app-role`, `proto2-worker-role` e os instance profiles; log groups `/proto2/app` e `/proto2/worker`. Os alarmes já não existiam quando o script chegou aqui |
 
-**Mantidos:** `proto1-budget` e `proto2-budget`, até a conferência de 48 h.
+Apagados em 29/12/2026, depois da conferência de custo (passo 11): `proto1-budget` e `proto2-budget`.
 
 ## 7. Verificação
 
@@ -199,28 +201,38 @@ Também foram consultados, sem nenhum recurso restante do projeto: CloudFront, A
 
 ### 7.3 Custos e conferência de 48 h
 
-Custo bruto por serviço (Cost Explorer, créditos excluídos), consultado em 26/12 antes da execução:
+Custo bruto por serviço (Cost Explorer, créditos excluídos), consultado em 29/12:
 
-| Serviço | Novembro | Dezembro (até 26/12) |
+| Serviço | Novembro | Dezembro (até 29/12) |
 |---|---|---|
-| RDS | US$ 7,42 | US$ 11,65 |
-| EC2 (instâncias) | US$ 4,04 | US$ 10,25 |
-| Elastic Load Balancing | — | US$ 9,99 |
-| VPC | US$ 1,94 | US$ 7,16 |
-| EC2 (outros) | US$ 0,87 | US$ 2,07 |
+| RDS | US$ 7,42 | US$ 11,84 |
+| EC2 (instâncias) | US$ 4,04 | US$ 10,44 |
+| Elastic Load Balancing | — | US$ 10,20 |
+| VPC | US$ 1,94 | US$ 7,28 |
+| EC2 (outros) | US$ 0,87 | US$ 2,11 |
 | S3 | — | US$ 0,02 |
-| **Total** | **US$ 14,27** | **US$ 41,14** |
+| Cost Explorer (consultas à API) | — | US$ 0,03 |
+| **Total** | **US$ 14,27** | **US$ 41,93** |
 
 O `proto2-budget` (US$ 40 por mês) foi ultrapassado em dezembro: a aplicação ficou no ar depois da entrega, a cerca de US$ 1,82 por dia, até o teardown.
 
-O gasto aparece com até 24 h de atraso, então o valor de 26/12 ainda vai subir. A conferência é feita 48 h depois da execução, olhando se algum serviço ainda tem custo no dia.
+Custo por dia depois da execução:
+
+| Dia | Gasto bruto | Origem |
+|---|---|---|
+| 26/12 | US$ 1,47 | dia do teardown |
+| 27/12 | US$ 0,02 | `RDS:ChargedBackupUsage`: acerto final dos backups do `proto1-db`, já apagados |
+| 28/12 | US$ 0,01 | consulta à API do Cost Explorer |
+| 29/12 (até 15:36) | US$ 0,00 | — |
+
+Nenhum recurso do projeto continua cobrando. Os valores são estimativas da AWS até o fechamento da fatura; as consultas de 29/12 ao Cost Explorer (US$ 0,01 cada) ainda podem aparecer.
 
 | Período | Gasto bruto | Observação |
 |---|---|---|
 | Sprint 1 (até 24/11) | US$ 8,97 | |
 | Sprint 2 (25/11 a 09/12) | US$ 16,49 | |
-| Da entrega ao teardown (10/12 a 26/12) | US$ 29,95 | valor parcial no dia 26/12 |
-| Depois do teardown (48 h) | _a preencher em 28/12; esperado US$ 0_ | |
+| Da entrega ao teardown (10/12 a 26/12) | US$ 30,71 | |
+| Depois do teardown (27/12 a 29/12) | US$ 0,03 | backup residual e consultas de custo; nenhum recurso ativo |
 
 ## 8. Como conectar / integrar
 
